@@ -56,6 +56,12 @@ Arch, Manjaro, EndeavourOS, CachyOS (AUR):
 yay -S klc
 ```
 
+Or without yay:
+
+```sh
+sudo pacman -S --needed git base-devel && rm -rf /tmp/klc && git clone https://aur.archlinux.org/klc.git /tmp/klc && cd /tmp/klc && makepkg -si
+```
+
 Debian 12+, Ubuntu 23.04+, Mint 22+:
 
 ```sh
@@ -84,11 +90,11 @@ The packages use your system's node and Qt (6.4 or newer), so they run on any pr
 
 Hotkey: start KLC once (the AppImage command already does). On KDE Plasma, GNOME, Cinnamon, MATE, Xfce and LXQt it binds Super+C itself. On Hyprland, Sway, i3, niri and COSMIC it shows the line to add to their config. To change it, open your desktop's keyboard settings and find "Fix layout and spelling (open KLC)". The AppImage also adds KLC to the menu. If you move the file, start it once from the new place and the menu entry and hotkey follow.
 
-Updates: with a `.deb` or `.rpm`, Settings show a new version with an Install update button, and the system asks for your password. The AppImage replaces its own file, without a password. The AUR package doesn't check for updates; `yay -Syu` updates it with the rest of the system.
+Updates: with a `.deb` or `.rpm`, Settings show a new version with an Install update button, and the system asks for your password. The AppImage replaces its own file, without a password. The AUR package doesn't check for updates: `yay -Syu` updates it with the rest of the system, or run the command without yay again.
 
 Files: `~/.local/share/klc`.
 
-Uninstall: `yay -R klc`, `sudo apt remove klc`, `sudo dnf remove klc` or `sudo zypper remove klc`. For the AppImage, delete the file and `~/.local/share/applications/klc.qml.desktop`. The Super+C entry stays in your keyboard settings; delete it there (KDE: System Settings, Shortcuts, Applications, KLC). To remove everything, also delete `~/.local/share/klc`.
+Uninstall: `sudo pacman -R klc`, `sudo apt remove klc`, `sudo dnf remove klc` or `sudo zypper remove klc`. For the AppImage, delete the file and `~/.local/share/applications/klc.qml.desktop`. The Super+C entry stays in your keyboard settings; delete it there (KDE: System Settings, Shortcuts, Applications, KLC). To remove everything, also delete `~/.local/share/klc`.
 
 ## macOS 13.5 or later
 
@@ -172,7 +178,7 @@ node klc.js --build Windows    # One: Windows / Linux / macOS
 node klc.js --build langs      # compress edited langs/<code>.txt into langs/<code>.txt.br
 ```
 
-The results go to `build/`: `KLC-windows-x64-setup.exe`, `KLC-windows-install.ps1`, `KLC-linux.deb`, `KLC-linux.rpm`, `PKGBUILD` for the AUR, `KLC-linux-x64.AppImage`, `KLC-linux-arm64.AppImage`, `KLC-macos-arm64.zip`, `KLC-macos-x64.zip`, `KLC-macos-install.sh` and `SHA256SUMS`. The three systems build in parallel, and each output line starts with its name.
+The results go to `build/`: `KLC-windows-x64-setup.exe`, `KLC-windows-install.ps1`, `KLC-linux.deb`, `KLC-linux.rpm`, `KLC-linux-x64.AppImage`, `KLC-linux-arm64.AppImage`, `KLC-macos-arm64.zip`, `KLC-macos-x64.zip`, `KLC-macos-install.sh` and `SHA256SUMS`. The three systems build in parallel, and each output line starts with its name.
 
 Missing tools (curl, 7z, rsvg-convert, rpmbuild, mksquashfs; for the video also Xvfb, xdotool, xclip, xsetroot, ffmpeg) are installed for the build and removed afterwards; sudo asks for the password once. Zig, NSIS, Qt, node, the AppImage runtime and a few X11 libraries from old Debian packages are downloaded into `~/.cache/klc-build` without installing; you can delete that folder.
 

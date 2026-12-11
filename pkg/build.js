@@ -14,9 +14,9 @@ const ZIG = '0.17.1';
 const BUNDLE = 'io.github.SatoshiMota.klc';
 const QT_REPO = 'https://download.qt.io/online/qtsdkrepository';
 const NSIS_POOL = 'https://deb.debian.org/debian/pool/main/n/nsis/';
-const ASSETS = ['KLC-windows-x64-setup.exe', 'KLC-windows-install.ps1', 'KLC-linux.deb', 'KLC-linux.rpm', 'PKGBUILD', 'KLC-linux-x64.AppImage', 'KLC-linux-arm64.AppImage', 'KLC-macos-arm64.zip', 'KLC-macos-x64.zip', 'KLC-macos-install.sh'];
+const ASSETS = ['KLC-windows-x64-setup.exe', 'KLC-windows-install.ps1', 'KLC-linux.deb', 'KLC-linux.rpm', 'KLC-linux-x64.AppImage', 'KLC-linux-arm64.AppImage', 'KLC-macos-arm64.zip', 'KLC-macos-x64.zip', 'KLC-macos-install.sh'];
 const NAMES = { win: 'windows', windows: 'windows', mac: 'mac', macos: 'mac', osx: 'mac', linux: 'linux', langs: 'langs', video: 'video' };
-const OWN = { langs: [], video: [], windows: ['KLC-windows-x64-setup.exe'], linux: ['KLC-linux.deb', 'KLC-linux.rpm', 'PKGBUILD', 'KLC-linux-x64.AppImage', 'KLC-linux-arm64.AppImage'], mac: ['KLC-macos-arm64.zip', 'KLC-macos-x64.zip'] };
+const OWN = { langs: [], video: [], windows: ['KLC-windows-x64-setup.exe'], linux: ['KLC-linux.deb', 'KLC-linux.rpm', 'KLC-linux-x64.AppImage', 'KLC-linux-arm64.AppImage'], mac: ['KLC-macos-arm64.zip', 'KLC-macos-x64.zip'] };
 const SYSTEM = {
   curl: { pacman: 'curl', apt: 'curl', dnf: 'curl' },
   tar: { pacman: 'tar', apt: 'tar', dnf: 'tar' },
@@ -1349,43 +1349,9 @@ function buildRpm(ctx, work) {
   return 'KLC-linux.rpm';
 }
 
-function pkgbuild(ctx) {
-  fs.writeFileSync(path.join(ctx.out, 'PKGBUILD'), String.raw`pkgname=klc
-pkgver=${ctx.version}
-pkgrel=1
-pkgdesc='Fixes text typed in the wrong keyboard layout and common typos'
-arch=('any')
-url='https://github.com/${ctx.repo}'
-license=('MIT' 'OFL-1.1' 'LicenseRef-KLC-data')
-depends=('nodejs' 'qt6-declarative')
-optdepends=('wl-clipboard: clipboard on Wayland without Klipper'
-            'xclip: clipboard on X11'
-            'libnotify: desktop notifications')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
-
-package() {
-  cd "$pkgname-$pkgver"
-  install -dm755 "$pkgdir/usr/lib/klc" "$pkgdir/usr/bin" "$pkgdir/usr/share/applications"
-  cp -r klc.js ui langs "$pkgdir/usr/lib/klc/"
-  install -Dm644 ui/klc.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/klc.svg"
-  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/klc/LICENSE"
-  install -Dm644 LICENSE-THIRD-PARTY.txt "$pkgdir/usr/share/licenses/klc/third-party.txt"
-  cat > "$pkgdir/usr/bin/klc" << 'EOF'
-${launcher().trim()}
-EOF
-  chmod 755 "$pkgdir/usr/bin/klc"
-  cat > "$pkgdir/usr/share/applications/klc.qml.desktop" << 'EOF'
-${desktopEntry(ctx).trim()}
-EOF
-}
-`);
-  return 'PKGBUILD';
-}
-
 function buildLinux(ctx) {
   const work = mkdir(path.join(ctx.work, 'linux'));
-  return [buildDeb(ctx), buildRpm(ctx, work), pkgbuild(ctx), ...buildAppImages(ctx, work)];
+  return [buildDeb(ctx), buildRpm(ctx, work), ...buildAppImages(ctx, work)];
 }
 
 function unpack7z(file, out) {
