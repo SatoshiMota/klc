@@ -17,9 +17,13 @@ English + German, demo video:
 
 <img src=".github/klc-demo-en.webp" width="880" alt="KLC demo: German typed on an English keyboard is fixed, marked words show their options, capital letters are added with a click, window styles are tried in Settings">
 
+[Watch with pause and rewind](https://satoshimota.github.io/klc/#en)
+
 Russian + English, demo video:
 
 <img src=".github/klc-demo-ru.webp" width="880" alt="KLC demo in Russian: Russian typed in the English layout is fixed, commas are added, capital letters are added all at once, window styles are tried in Settings">
+
+[Watch with pause and rewind](https://satoshimota.github.io/klc/#ru)
 
 You copy the text, press the hotkey, check the result and press Enter. The fixed text is in the clipboard, paste it where you need it.
 
@@ -182,10 +186,10 @@ Missing tools (curl, 7z, rsvg-convert, rpmbuild, mksquashfs, and Xvfb, xdotool, 
 
 `--build langs` compresses every changed `langs/<code>.txt` and updates `langs/index.json`. The plain `.txt` files (462 MB) are not in the repository; when one is next to its `.txt.br`, `node klc.js` reads it directly. A language file is plain text: unpack it with `brotli -d ru.txt.br` and open it in any editor. It starts with a description and a table of contents, then word lists with frequencies, word forms, the keyboard layout and the rules.
 
-`--build video` records both demos on a virtual screen with the KLC from this folder and writes `build/KLC-demo-en.mp4`, `build/KLC-demo-ru.mp4` and the two `.github/klc-demo-*.webp` animations shown at the top. It takes a few minutes.
+`--build video` records both demos on a virtual screen with the KLC from this folder. It writes the two `.github/klc-demo-*.webp` animations shown at the top and `docs/klc-demo-en.mp4`, `docs/klc-demo-ru.mp4` for the [player page](https://satoshimota.github.io/klc/) (`docs/index.html`, GitHub Pages). It takes a few minutes.
 
 All the code is `klc.js`; the window is in `ui/` (Qt Quick), the build in `pkg/build.js`. On Windows, macOS and in the AppImage node and Qt ship inside KLC; the Linux packages use those of the system.
 
 ## License
 
-KLC is [MIT](LICENSE). The dictionaries are built from open sources (wordfreq, Hunspell dictionaries, Wikipedia word counts, OpenSubtitles frequency lists and others) and follow their terms; some of them allow only non-commercial use. The fonts are SIL OFL 1.1. The Windows, macOS and AppImage versions include Qt (LGPL-3.0) and Node.js (MIT); the AppImage also has xclip (GPL-2.0), wl-clipboard (GPL-3.0) and X11 libraries from Debian. All sources and licenses: [pkg/licenses.txt](pkg/licenses.txt).
+KLC is [MIT](LICENSE). The dictionaries are built from open sources (wordfreq, Hunspell dictionaries, Wikipedia word counts, OpenSubtitles frequency lists and others) and follow their terms; some of them allow only non-commercial use. The fonts are SIL OFL 1.1. The Windows, macOS and AppImage versions include Qt (LGPL-3.0) and Node.js (MIT); the AppImage also has xclip (GPL-2.0), wl-clipboard (GPL-3.0) and X11 libraries from Debian. All sources and licenses: [LICENSE-THIRD-PARTY.txt](LICENSE-THIRD-PARTY.txt).

@@ -56,7 +56,7 @@ Window {
     Rectangle {
         id: editor
         x: Math.round((parent.width - width) / 2)
-        y: 90
+        y: root.band + 30
         width: 1280
         height: 440
         radius: 12
@@ -183,7 +183,7 @@ Window {
     Rectangle {
         id: panel
         anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height - root.band + Math.round((root.band - height) / 2)
+        y: Math.round((root.band - height) / 2)
         width: Math.max(560, content.width + 72)
         height: content.height + 44
         radius: 20

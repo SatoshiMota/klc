@@ -140,7 +140,7 @@ jobs:
       - name: KLC-linux.deb and KLC-linux-x64.AppImage, hotkey on first start, window, removal
         shell: bash
         run: |
-          set -u
+          set -u +e +o pipefail
           Xvfb :99 -screen 0 1600x1000x24 &
           export DISPLAY=:99
           sleep 1
@@ -202,7 +202,7 @@ jobs:
       - name: KLC-macos-install.sh, agent, window, removal
         shell: bash
         run: |
-          set -u
+          set -u +e +o pipefail
           dist=$PWD/dist
           fail=0
           check() { if eval "$2"; then echo "ok: $1"; else echo "FAIL: $1"; fail=1; fi; }

@@ -106,9 +106,9 @@ async function record(ctx, qml, code) {
   };
   const caption = (text, extra = {}) => set({ caption: text, keys: [], platforms: [], ...extra });
   const raw = path.join(work, 'raw.mkv');
-  const mp4 = path.join(ctx.out, `KLC-demo-${code}.mp4`);
+  const mp4 = path.join(ctx.root, 'docs', `klc-demo-${code}.mp4`);
   const webp = path.join(ctx.root, '.github', `klc-demo-${code}.webp`);
-  let mouse = [W * S / 2, (H - BAND - 40) * S];
+  let mouse = [W * S / 2, (H - 60) * S];
   const glide = async (tx, ty, ms = 450) => {
     const steps = Math.max(10, Math.round(ms / 16));
     const [fx, fy] = mouse;
@@ -191,9 +191,9 @@ async function record(ctx, qml, code) {
     await sleep(pause);
     const [ox, oy] = await item(`opt:${option}`);
     await glide(ox, oy, 380);
-    await sleep(350);
-    x('click', '1');
     await sleep(500);
+    x('click', '1');
+    await sleep(900);
   };
   let recorder = null;
   let track = null;
@@ -221,9 +221,9 @@ async function record(ctx, qml, code) {
     caption(say.copy, { selected: true, platforms: KEYS.copy });
     const clip = spawn('xclip', ['-selection', 'clipboard'], { env, stdio: ['pipe', 'ignore', 'ignore'] });
     clip.stdin.end(scene.text);
-    await sleep(2600);
+    await sleep(3800);
     caption(say.open, { platforms: KEYS.open });
-    await sleep(1200);
+    await sleep(2200);
     app = start(process.execPath, [path.join(ctx.root, 'klc.js')], { env: { KLC_NO_SETUP: '1', KLC_VIDEO: String(BAND), KLC_DEBUG: debug } });
     id = await waitFor(klcWindow, 30000, 'the KLC window');
     place();
@@ -234,21 +234,25 @@ async function record(ctx, qml, code) {
       const box = g && [g[0] / S, g[1] / S, g[2] / S, g[3] / S];
       if (box && !hide && JSON.stringify(box) !== JSON.stringify(state.shadow)) set({ shadow: box });
     }, 80);
-    await sleep(1400);
+    await sleep(1800);
     set({ selected: false });
     caption(say.fixed);
-    await sleep(3200);
+    await sleep(4500);
     caption(say.look);
-    await pick(scene.look, 0, 1800);
+    await sleep(1200);
+    await pick(scene.look, 0, 2600);
     if (scene.comma) {
       caption(say.comma);
-      await pick(',', 0, 1500);
+      await sleep(1200);
+      await pick(',', 0, 2200);
     }
     caption(say.caps);
-    await pick(scene.capitals[0], 1, 900);
-    await pick(scene.capitals[1], 'all', 1300);
-    await sleep(900);
+    await sleep(1200);
+    await pick(scene.capitals[0], 1, 1300);
+    await pick(scene.capitals[1], 'all', 2200);
+    await sleep(1600);
     caption(say.settings);
+    await sleep(1500);
     let [sx, sy] = await item('settings');
     await glide(sx, sy, 700);
     await sleep(300);
@@ -260,6 +264,7 @@ async function record(ctx, qml, code) {
     place();
     await sleep(900);
     caption(say.styles);
+    await sleep(1200);
     for (const key of THEMES) {
       await item(`theme:${key}`);
       const view = rect('gallery');
@@ -279,7 +284,7 @@ async function record(ctx, qml, code) {
       if (!shown(tile)) continue;
       const [tx, ty] = toScreen(tile);
       await glide(tx, ty, 420);
-      await sleep(1150);
+      await sleep(1500);
     }
     [sx, sy] = await item('done');
     await glide(sx, sy, 600);
@@ -292,7 +297,7 @@ async function record(ctx, qml, code) {
     const [cx, cy] = await item('copy');
     await glide(cx - 220, cy - 60, 600);
     caption(say.enter, { keys: ['Enter'] });
-    await sleep(1500);
+    await sleep(2500);
     x('key', 'Return');
     await waitFor(() => app.exitCode !== null, 15000, 'the window closing');
     clearInterval(track);
@@ -300,13 +305,13 @@ async function record(ctx, qml, code) {
     await sleep(600);
     const fixed = spawnSync('xclip', ['-o', '-selection', 'clipboard'], { env, encoding: 'utf8' }).stdout || '';
     if (!fixed || fixed === scene.text) throw new Error('KLC did not copy the fix');
-    await glide(Math.round(W * S * 0.93), Math.round((H - BAND - 30) * S), 500);
+    await glide(Math.round(W * S * 0.93), Math.round((H - 60) * S), 500);
     caption(say.paste, { platforms: KEYS.paste });
-    await sleep(900);
+    await sleep(1600);
     set({ text: fixed });
-    await sleep(3400);
+    await sleep(4000);
     caption('', { end: true });
-    await sleep(3800);
+    await sleep(4500);
     recorder.stdin.end('q');
     await new Promise(r => recorder.on('exit', r));
     recorder = null;
@@ -339,11 +344,12 @@ module.exports = async function video(ctx) {
   const qml = qmlTool();
   if (!qml) throw new Error('qml from Qt 6 is missing (Arch: qt6-declarative, Debian/Ubuntu: qml6-module-qtquick and qt6-declarative-dev-tools)');
   fs.mkdirSync(ctx.out, { recursive: true });
+  fs.mkdirSync(path.join(ctx.root, 'docs'), { recursive: true });
   console.log('Two demo videos: English interface with German text, Russian interface with Russian text. A few minutes.');
   const made = [];
   for (const code of Object.keys(SCENES)) made.push(...(await record(ctx, qml, code)));
   const mb = f => (fs.statSync(f).size / 1048576).toFixed(1);
   for (const f of made) console.log(`  ${path.relative(ctx.root, f)}  ${mb(f)} MB`);
-  console.log('The .webp files in .github are the ones README.md shows.');
+  console.log('README.md shows the .webp files; the .mp4 files are the player page (docs/index.html, GitHub Pages).');
   return [];
 };

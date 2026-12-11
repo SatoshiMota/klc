@@ -832,7 +832,7 @@ function buildLangs(ctx) {
 }
 
 function licenseFiles(ctx) {
-  return [['LICENSE', path.join(ctx.root, 'LICENSE')], ['third-party.txt', path.join(PKG, 'licenses.txt')]];
+  return [['LICENSE', path.join(ctx.root, 'LICENSE')], ['third-party.txt', path.join(ctx.root, 'LICENSE-THIRD-PARTY.txt')]];
 }
 
 function stageApp(ctx, dir, extra = []) {
@@ -1370,7 +1370,7 @@ package() {
   cp -r klc.js ui langs "$pkgdir/usr/lib/klc/"
   install -Dm644 ui/klc.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/klc.svg"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/klc/LICENSE"
-  install -Dm644 pkg/licenses.txt "$pkgdir/usr/share/licenses/klc/third-party.txt"
+  install -Dm644 LICENSE-THIRD-PARTY.txt "$pkgdir/usr/share/licenses/klc/third-party.txt"
   cat > "$pkgdir/usr/bin/klc" << 'EOF'
 ${launcher().trim()}
 EOF

@@ -1340,7 +1340,7 @@ ApplicationWindow {
     function videoPlace() {
         if (video <= 0) return
         x = Math.round((Screen.width - width) / 2)
-        y = Math.max(24, Math.round((Screen.height - video - height) / 2))
+        y = video + Math.max(16, Math.round((Screen.height - video - height) / 2))
     }
 
     function videoMap(item, out) {
