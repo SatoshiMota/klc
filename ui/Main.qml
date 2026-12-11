@@ -1300,7 +1300,7 @@ ApplicationWindow {
         fitEditor()
         fitting = true
         fitTimer.restart()
-        Qt.callLater(function () { win.height = Math.max(win.minimumHeight, Math.min(main.implicitHeight + 48, Screen.desktopAvailableHeight - 80)) })
+        Qt.callLater(function () { win.steerOn(); win.height = Math.max(win.minimumHeight, Math.min(main.implicitHeight + 48, Screen.desktopAvailableHeight - 80)) })
     }
 
     function logUi() {
@@ -1334,8 +1334,54 @@ ApplicationWindow {
         request('POST', server + '/done', JSON.stringify(data), function () { Qt.exit(code) })
     }
 
-    onWidthChanged: videoPlace()
-    onHeightChanged: videoPlace()
+    onWidthChanged: {
+        videoPlace()
+        keepCenter()
+    }
+    onHeightChanged: {
+        videoPlace()
+        keepCenter()
+    }
+
+    property bool steer: false
+    property real seenW: 0
+    property real seenH: 0
+
+    Timer {
+        id: steerOff
+        interval: 400
+        onTriggered: win.steer = false
+    }
+
+    function steerOn() {
+        steer = true
+        steerOff.restart()
+    }
+
+    function clampX(v) {
+        return Math.max(Screen.virtualX, Math.min(v, Screen.virtualX + Screen.width - width))
+    }
+
+    function clampY(v) {
+        return Math.max(Screen.virtualY, Math.min(v, Screen.virtualY + Screen.height - height))
+    }
+
+    function centerOnScreen() {
+        x = clampX(Screen.virtualX + Math.round((Screen.width - width) / 2))
+        y = clampY(Screen.virtualY + Math.round((Screen.height - height) / 2))
+        seenW = width
+        seenH = height
+    }
+
+    function keepCenter() {
+        if (video > 0 || !visible || seenW <= 0) return
+        if (steer) {
+            x = clampX(x - Math.round((width - seenW) / 2))
+            y = clampY(y - Math.round((height - seenH) / 2))
+        }
+        seenW = width
+        seenH = height
+    }
 
     function videoPlace() {
         if (video <= 0) return
@@ -1405,10 +1451,12 @@ ApplicationWindow {
     }
 
     function fitHeight() {
+        steerOn()
         height = Math.max(height, Math.min(main.implicitHeight + 48, Screen.desktopAvailableHeight - 80))
     }
 
     function fitSide() {
+        steerOn()
         var want = sideMode !== ''
         if (want && !sideShown) {
             sideShown = true
@@ -1531,6 +1579,7 @@ ApplicationWindow {
         target: main
         function onImplicitHeightChanged() {
             if (!win.fitting) return
+            win.steerOn()
             win.height = Math.max(win.minimumHeight, Math.min(main.implicitHeight + 48, Screen.desktopAvailableHeight - 80))
         }
     }
@@ -1555,6 +1604,7 @@ ApplicationWindow {
         theme.wantAll()
         fitting = false
         fitTimer.stop()
+        steerOn()
         win.height = Math.max(win.height, Math.min(Screen.desktopAvailableHeight - 80, 900))
         galleryOpen = true
     }
@@ -1670,6 +1720,7 @@ ApplicationWindow {
 
     function appear() {
         if (visible) return
+        if (video <= 0) centerOnScreen()
         visible = true
         raise()
         requestActivate()
@@ -1707,7 +1758,7 @@ ApplicationWindow {
         if (visible) {
             fitting = true
             fitTimer.restart()
-            Qt.callLater(function () { win.height = Math.max(win.minimumHeight, Math.min(main.implicitHeight + 48, Screen.desktopAvailableHeight - 80)) })
+            Qt.callLater(function () { win.steerOn(); win.height = Math.max(win.minimumHeight, Math.min(main.implicitHeight + 48, Screen.desktopAvailableHeight - 80)) })
         }
         if (inputMode) {
             fill(view.input, true)

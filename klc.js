@@ -247,7 +247,7 @@ function uiDir(dir) {
   return { buffer, list, has, sign, ok: () => fs.existsSync(path.join(dir, 'Main.qml')), file: dir };
 }
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const REPO = 'SatoshiMota/klc';
 const LANGS_DIR = path.join(__dirname, 'langs');
 const HOME_LANGS = process.platform === 'win32' ? path.join(path.dirname(places.cache), 'langs') : path.join(places.data, 'langs');
@@ -5476,7 +5476,21 @@ function prepare(raw) {
   return raw.replace(/\r\n?/g, '\n').replace(CONTROL_CHARS, '');
 }
 
-function sharedKey(row) {
+function typedWrong(src, t, at, word, code) {
+  if (!src || !/^\p{L}+$/u.test(word) || /[A-Za-z]/.test(word)) return '';
+  let latin = '';
+  try {
+    latin = layouts.convert(word, code, 'en');
+  } catch {
+    return '';
+  }
+  if (!/[A-Za-z]/.test(latin) || /[^\x21-\x7e]/.test(latin)) return '';
+  const nth = [...t.slice(0, at + 1).matchAll(new RegExp(`(?<!\\p{L})${word}(?=[,?])`, 'giu'))].length - 1;
+  const hits = [...src.matchAll(new RegExp(`(?<![\\p{L}\\[\\];',.\`<>{}:"~])${latin.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}([,?])`, 'giu'))];
+  return nth >= 0 && hits[nth] ? hits[nth][1] : '';
+}
+
+function sharedKey(row, src) {
   const code = pair.native();
   let same = false;
   try {
@@ -5486,6 +5500,7 @@ function sharedKey(row) {
   const t = row.text;
   const taken = (a, b) => row.marks.some(m => m.s < b && m.e > a);
   const add = [];
+  const fixed = [];
   for (const hit of t.matchAll(/(\p{L})([,?])(?=(\s*)(\p{L}*))/gu)) {
     const at = hit.index + 1;
     const [, before, mark, gap, next] = hit;
@@ -5496,10 +5511,16 @@ function sharedKey(row) {
       const lower = next.toLowerCase();
       const title = gap && /^\p{Lu}/u.test(next) && (next.length === 1 || /\p{Ll}/u.test(next)) && lang.isWord(code, lower) && !speller.isName(code, lower);
       const word = t.slice(0, at).match(/\p{L}+$/u)[0];
-      if ((end || title) && /\p{Ll}/u.test(word)) add.push({ s: at, e: at + 1, k: 'pick', orig: ',', from: ',', def: ',', why: 'возможно, тут «?»: в другой раскладке он на той же клавише, что и «,»', alts: [',', '?'] });
+      const typed = row.id === 'orig' ? '' : typedWrong(src, t, at, word, code);
+      if (typed && (end || (title && !/\n/.test(gap) && typed === ','))) {
+        fixed.push(at);
+        continue;
+      }
+      if ((end || title || (typed && /\n/.test(gap) && next)) && /\p{Ll}/u.test(word)) add.push({ s: at, e: at + 1, k: 'pick', orig: ',', from: ',', def: ',', why: 'возможно, тут «?»: в другой раскладке он на той же клавише, что и «,»', alts: [',', '?'] });
     }
     if (mark === '?' && latin && gap && /^[a-z]/.test(next) && lang.isWord('en', next)) add.push({ s: at, e: at + 1, k: 'pick', orig: '?', from: '?', def: '?', why: 'возможно, тут «,»: в другой раскладке она на той же клавише, что и «?»', alts: ['?', ','] });
   }
+  if (fixed.length) row.text = fixed.reduce((out, at) => `${out.slice(0, at)}?${out.slice(at + 1)}`, t);
   if (!add.length) return;
   row.marks = row.marks.concat(add).sort((x, y) => x.s - y.s);
 }
@@ -5515,7 +5536,7 @@ function viewFor(raw) {
   if (!pair.hasLetters(text)) return { rows: [], first: 0, note: text.trim() ? T('note_no_letters') : '' };
   const view = variants(text);
   if (cut) view.note = T('note_cut', { n: i18n.num(MAX_INPUT_CHARS), note: view.note }).trim();
-  for (const row of view.rows) sharedKey(row);
+  for (const row of view.rows) sharedKey(row, text);
   for (const row of view.rows) for (const m of row.marks) if (m.why) m.why = i18n.why(m.why);
   return view;
 }
@@ -6039,7 +6060,7 @@ function kdeSetup() {
       if (kga('getComponent', 's', [KDE_APP]) !== null) break;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
     }
-    if (!keysOf(KDE_APP, '_launch').includes(key)) kga('setForeignShortcutKeys', 'asa(ai)', [4, KDE_APP, '_launch', 'KLC', BIND_NAME(), 1, 4, key, 0, 0, 0]);
+    kga('setShortcutKeys', 'asa(ai)u', [4, KDE_APP, '_launch', 'KLC', BIND_NAME(), 1, 4, key, 0, 0, 0, 6]);
     ok = keysOf(KDE_APP, '_launch').includes(key);
   }
   const where = T('setup_where_kde', { name: BIND_NAME() });

@@ -24,6 +24,11 @@ static wchar_t self[MAX_PATH];
 static wchar_t keyText[64];
 static wchar_t keyWanted[64];
 static BOOL keyOk;
+static HWND agentHwnd;
+static HHOOK keyHook;
+static UINT hookMods;
+static UINT hookVk;
+static BOOL hookEaten;
 static NOTIFYICONDATAW tray;
 static UINT taskbarCreated;
 static DWORD raiseNode;
@@ -312,6 +317,46 @@ static void readHotkeyFile(wchar_t *out, int cap) {
   while (i > 0 && out[i - 1] == L' ') out[--i] = 0;
 }
 
+static BOOL held(int vk) {
+  return (GetAsyncKeyState(vk) & 0x8000) != 0;
+}
+
+static void maskWin(void) {
+  INPUT in[2];
+  ZeroMemory(in, sizeof in);
+  in[0].type = INPUT_KEYBOARD;
+  in[0].ki.wVk = 0xE8;
+  in[1] = in[0];
+  in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+  SendInput(2, in, sizeof *in);
+}
+
+static LRESULT CALLBACK keyProc(int code, WPARAM wp, LPARAM lp) {
+  if (code == HC_ACTION) {
+    KBDLLHOOKSTRUCT *k = (KBDLLHOOKSTRUCT *)lp;
+    if (!(k->flags & LLKHF_INJECTED) && k->vkCode == hookVk) {
+      if (wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN) {
+        BOOL win = held(VK_LWIN) || held(VK_RWIN);
+        BOOL ctrl = held(VK_CONTROL);
+        BOOL alt = held(VK_MENU);
+        BOOL shift = held(VK_SHIFT);
+        if (win && ctrl == !!(hookMods & MOD_CONTROL) && alt == !!(hookMods & MOD_ALT) && shift == !!(hookMods & MOD_SHIFT)) {
+          if (!hookEaten) {
+            maskWin();
+            PostMessageW(agentHwnd, WM_HOTKEY, HOTKEY_ID, 0);
+          }
+          hookEaten = TRUE;
+          return 1;
+        }
+      } else if (hookEaten) {
+        hookEaten = FALSE;
+        return 1;
+      }
+    }
+  }
+  return CallNextHookEx(keyHook, code, wp, lp);
+}
+
 static void registerKey(HWND hwnd) {
   wchar_t custom[64];
   readHotkeyFile(custom, 64);
@@ -326,7 +371,12 @@ static void registerKey(HWND hwnd) {
   for (int i = 0; i < count; i++) {
     UINT mods, vk;
     if (!parseKey(choices[i], &mods, &vk)) continue;
-    if (RegisterHotKey(hwnd, HOTKEY_ID, mods | MOD_NOREPEAT, vk) || RegisterHotKey(hwnd, HOTKEY_ID, mods, vk)) {
+    if (mods & MOD_WIN) {
+      hookMods = mods;
+      hookVk = vk;
+      keyHook = SetWindowsHookExW(WH_KEYBOARD_LL, keyProc, GetModuleHandleW(NULL), 0);
+    }
+    if (RegisterHotKey(hwnd, HOTKEY_ID, mods | MOD_NOREPEAT, vk) || RegisterHotKey(hwnd, HOTKEY_ID, mods, vk) || keyHook) {
       keyOk = TRUE;
       keyName(mods, vk, keyText);
       writeStatus(keyText);
@@ -428,6 +478,7 @@ static LRESULT CALLBACK agentProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     DestroyWindow(hwnd);
     return 0;
   case WM_DESTROY:
+    if (keyHook) UnhookWindowsHookEx(keyHook);
     UnregisterHotKey(hwnd, HOTKEY_ID);
     Shell_NotifyIconW(NIM_DELETE, &tray);
     PostQuitMessage(0);
@@ -453,6 +504,7 @@ static int agent(BOOL hello) {
   HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, AGENT_CLASS, L"KLC", WS_POPUP, 0, 0, 0, 0, NULL, NULL, wc.hInstance, NULL);
   if (!hwnd) return 1;
   taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+  agentHwnd = hwnd;
   registerKey(hwnd);
   addTray(hwnd, hello);
   MSG m;

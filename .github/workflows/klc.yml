@@ -269,7 +269,7 @@ jobs:
           Установка одной командой (скачивает нужный файл для твоей системы и процессора):
 
           - Windows (PowerShell): \`irm https://github.com/$GITHUB_REPOSITORY/releases/latest/download/KLC-windows-install.ps1 | iex\`
-          - Arch: \`yay -S klc\` или без yay: \`sudo pacman -S --needed git base-devel && rm -rf /tmp/klc && git clone https://aur.archlinux.org/klc.git /tmp/klc && cd /tmp/klc && makepkg -si\`
+          - Arch: \`yay -S klc\`
           - Debian, Ubuntu, Mint: \`curl -fL -o /tmp/KLC-linux.deb https://github.com/$GITHUB_REPOSITORY/releases/latest/download/KLC-linux.deb && sudo apt install /tmp/KLC-linux.deb\`
           - Fedora: \`curl -fL -o /tmp/KLC-linux.rpm https://github.com/$GITHUB_REPOSITORY/releases/latest/download/KLC-linux.rpm && sudo dnf install /tmp/KLC-linux.rpm\`
           - openSUSE: \`curl -fL -o /tmp/KLC-linux.rpm https://github.com/$GITHUB_REPOSITORY/releases/latest/download/KLC-linux.rpm && sudo zypper install --allow-unsigned-rpm /tmp/KLC-linux.rpm\`

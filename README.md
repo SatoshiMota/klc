@@ -40,7 +40,7 @@ The script downloads the installer and opens it; click through. Installed this w
 
 KLC installs into your profile without admin rights, services or drivers, and adds Start and desktop shortcuts, a tray icon and autostart. It needs an x64 processor. Windows 11 on ARM runs it through emulation, Windows 10 on ARM can't.
 
-Hotkey: Win+C, or Ctrl+Alt+C if another program already has Win+C (the installer tells you). To change it, put one line such as `Ctrl+Alt+K` into `%APPDATA%\KLC\hotkey.txt`, then choose Exit in the tray menu and start KLC again.
+Hotkey: Win+C. To change it, put one line such as `Ctrl+Alt+K` into `%APPDATA%\KLC\hotkey.txt`, then choose Exit in the tray menu and start KLC again.
 
 Updates: Settings show a new version with an Install update button. The installer runs silently and keeps your settings, autostart and shortcuts.
 
@@ -54,12 +54,6 @@ Arch, Manjaro, EndeavourOS, CachyOS (AUR):
 
 ```sh
 yay -S klc
-```
-
-Or without yay:
-
-```sh
-sudo pacman -S --needed git base-devel && rm -rf /tmp/klc && git clone https://aur.archlinux.org/klc.git /tmp/klc && cd /tmp/klc && makepkg -si
 ```
 
 Debian 12+, Ubuntu 23.04+, Mint 22+:
@@ -90,11 +84,11 @@ The packages use your system's node and Qt (6.4 or newer), so they run on any pr
 
 Hotkey: start KLC once (the AppImage command already does). On KDE Plasma, GNOME, Cinnamon, MATE, Xfce and LXQt it binds Super+C itself. On Hyprland, Sway, i3, niri and COSMIC it shows the line to add to their config. To change it, open your desktop's keyboard settings and find "Fix layout and spelling (open KLC)". The AppImage also adds KLC to the menu. If you move the file, start it once from the new place and the menu entry and hotkey follow.
 
-Updates: with a `.deb` or `.rpm`, Settings show a new version with an Install update button, and the system asks for your password. The AppImage replaces its own file, without a password. The AUR package doesn't check for updates: `yay -Syu` updates it with the rest of the system, or run the command without yay again.
+Updates: with a `.deb` or `.rpm`, Settings show a new version with an Install update button, and the system asks for your password. The AppImage replaces its own file, without a password. The AUR package doesn't check for updates; `yay -Syu` updates it with the rest of the system.
 
 Files: `~/.local/share/klc`.
 
-Uninstall: `sudo pacman -R klc`, `sudo apt remove klc`, `sudo dnf remove klc` or `sudo zypper remove klc`. For the AppImage, delete the file and `~/.local/share/applications/klc.qml.desktop`. The Super+C entry stays in your keyboard settings; delete it there (KDE: System Settings, Shortcuts, Applications, KLC). To remove everything, also delete `~/.local/share/klc`.
+Uninstall: `sudo pacman -R klc`, `sudo apt remove klc`, `sudo dnf remove klc` or `sudo zypper remove klc`. For the AppImage, delete the file and `~/.local/share/applications/klc.qml.desktop`. KDE removes the Super+C entry by itself; on other desktops it stays in the keyboard settings, delete it there. To remove everything, also delete `~/.local/share/klc`.
 
 ## macOS 13.5 or later
 
