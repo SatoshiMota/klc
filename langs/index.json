@@ -1,0 +1,189 @@
+{
+ "format": 4,
+ "packs": {
+  "ar": {
+   "version": "d6f45f5ec240f682",
+   "size": 5443246
+  },
+  "az": {
+   "version": "a6e6f106a7ce1362",
+   "size": 12196919
+  },
+  "ba": {
+   "version": "6194e34aaff95cf2",
+   "size": 7105884
+  },
+  "be": {
+   "version": "92b01a9a59fdfd18",
+   "size": 14284341
+  },
+  "bg": {
+   "version": "02d93f86564ef170",
+   "size": 9813068
+  },
+  "ckb": {
+   "version": "e01066fcb626c792",
+   "size": 6889636
+  },
+  "cs": {
+   "version": "cbae980563c58b8d",
+   "size": 18183186
+  },
+  "cv": {
+   "version": "5d6d1b1365544546",
+   "size": 2514577
+  },
+  "de": {
+   "version": "37870cde37644efe",
+   "size": 14281043
+  },
+  "el": {
+   "version": "693a4b81d90fb161",
+   "size": 11359511
+  },
+  "es": {
+   "version": "11af4984dee81d86",
+   "size": 4371225
+  },
+  "et": {
+   "version": "15832c9bbf285df3",
+   "size": 11607159
+  },
+  "fa": {
+   "version": "e7e69129a8f5995a",
+   "size": 8251524
+  },
+  "fr": {
+   "version": "c6d3ca7db0f4faff",
+   "size": 3755615
+  },
+  "he": {
+   "version": "1a914cd3faa13665",
+   "size": 5562419
+  },
+  "hr": {
+   "version": "b4f51a3721afa02b",
+   "size": 6305406
+  },
+  "hu": {
+   "version": "9556bb49e1a0790c",
+   "size": 53915201
+  },
+  "hy": {
+   "version": "1b0aec5bcd0d5220",
+   "size": 5419036
+  },
+  "it": {
+   "version": "b331233d9deadc68",
+   "size": 3105638
+  },
+  "ka": {
+   "version": "525f7c70f2d3604d",
+   "size": 15479891
+  },
+  "kk": {
+   "version": "dc17627ac2a69b56",
+   "size": 17077431
+  },
+  "km": {
+   "version": "9d34f69873ea0c4e",
+   "size": 5660869
+  },
+  "ky": {
+   "version": "ba48b601ea28df4d",
+   "size": 5812855
+  },
+  "lo": {
+   "version": "c19197cb8787f323",
+   "size": 1145721
+  },
+  "lt": {
+   "version": "361510426525bb0e",
+   "size": 8334134
+  },
+  "lv": {
+   "version": "a91242a05156a4f7",
+   "size": 4457593
+  },
+  "mk": {
+   "version": "2ba4d4a61c3b49a6",
+   "size": 3986142
+  },
+  "mn": {
+   "version": "7bec75354ac43de3",
+   "size": 3363685
+  },
+  "my": {
+   "version": "d2e0e0ca64f0d84a",
+   "size": 17044590
+  },
+  "pl": {
+   "version": "9fae545024828398",
+   "size": 14162293
+  },
+  "ps": {
+   "version": "781c393a66000ae4",
+   "size": 3373980
+  },
+  "pt": {
+   "version": "595dc6c41da65f8d",
+   "size": 3585129
+  },
+  "ro": {
+   "version": "65fe82704979a94b",
+   "size": 4563194
+  },
+  "ru": {
+   "version": "dafbe05c0fdcb2dd",
+   "size": 55271693
+  },
+  "sk": {
+   "version": "2e329b3d1bf5063f",
+   "size": 9100278
+  },
+  "sl": {
+   "version": "64e3f7b439302b9e",
+   "size": 4922283
+  },
+  "sr": {
+   "version": "cb9aa4bee8e13cd0",
+   "size": 12364877
+  },
+  "tg": {
+   "version": "a61ca8e16f0296da",
+   "size": 4989954
+  },
+  "th": {
+   "version": "30b7081d66735d81",
+   "size": 1667987
+  },
+  "tr": {
+   "version": "4f025fe89f388dc0",
+   "size": 20610579
+  },
+  "tt": {
+   "version": "9dc59a1a2d188b0f",
+   "size": 6576573
+  },
+  "ug": {
+   "version": "e691b3f0764cd9e6",
+   "size": 2425561
+  },
+  "uk": {
+   "version": "efac4904cb52202d",
+   "size": 42526360
+  },
+  "ur": {
+   "version": "e951676f715a6fda",
+   "size": 2749750
+  },
+  "uz": {
+   "version": "9827345f98fee6c8",
+   "size": 5843917
+  },
+  "vi": {
+   "version": "03e7b2d726d73ad3",
+   "size": 477190
+  }
+ }
+}

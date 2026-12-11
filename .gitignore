@@ -1,0 +1,6 @@
+build/
+tests/
+langs/*.txt
+!langs/en.txt
+*.zip
+RELEASE.md

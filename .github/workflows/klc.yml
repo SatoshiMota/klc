@@ -1,0 +1,281 @@
+name: klc
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: VERSION in klc.js matches the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "v$(node klc.js --version)" = "$GITHUB_REF_NAME"
+      - run: node klc.js --build
+        env:
+          KLC_KEEP_TOOLS: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build
+          path: build/
+
+  test-windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: build
+          path: dist
+      - name: KLC-windows-install.ps1, hotkey, shortcut, uninstaller
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Native {
+            [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+            public static void Press(byte[] keys) {
+              foreach (byte k in keys) keybd_event(k, 0, 0, UIntPtr.Zero);
+              for (int i = keys.Length - 1; i >= 0; i--) keybd_event(keys[i], 0, 2, UIntPtr.Zero);
+            }
+          }
+          '@
+          $script:fail = 0
+          function Check($name, $ok) { if ($ok) { Write-Host "ok: $name" } else { Write-Host "FAIL: $name"; $script:fail = 1 } }
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("windows-$name.png")
+          }
+          function WaitWindow {
+            for ($i = 0; $i -lt 60; $i++) {
+              $p = Get-Process klc-ui -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'KLC*' }
+              if ($p) { return $p }
+              Start-Sleep -Milliseconds 500
+            }
+            return $null
+          }
+          function CopyFlow($label) {
+            $w = WaitWindow
+            Check "$label opens the window" ($null -ne $w)
+            if (-not $w) { return }
+            Start-Sleep 3
+            Shot $label
+            [Native]::SetForegroundWindow($w.MainWindowHandle) | Out-Null
+            [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+            Start-Sleep 3
+            Check "$label copies the fix" ((Get-Clipboard -Raw) -eq 'привет мир')
+          }
+          function Keys($name) {
+            $map = @{ 'win' = 0x5B; 'ctrl' = 0x11; 'alt' = 0x12; 'shift' = 0x10 }
+            [byte[]]($name.ToLower().Split('+') | ForEach-Object { if ($map.ContainsKey($_)) { $map[$_] } else { [byte][char]$_.ToUpper() } })
+          }
+          $dist = (Resolve-Path dist).Path
+          $server = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', $dist -PassThru -WindowStyle Hidden
+          Start-Sleep 3
+          $env:KLC_RELEASE_URL = 'http://127.0.0.1:8765'
+          $env:KLC_SILENT = '1'
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "irm http://127.0.0.1:8765/KLC-windows-install.ps1 | iex"
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\KLC'
+          $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\KLC.lnk'
+          $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'KLC.lnk'
+          $status = Join-Path $env:APPDATA 'KLC\hotkey-active.txt'
+          Start-Sleep 3
+          Check 'KLC-windows-install.ps1 put the installer into Downloads' (Test-Path (Join-Path $env:USERPROFILE 'Downloads\KLC-windows-x64-setup.exe'))
+          Check 'files installed' ((Test-Path "$dir\klc.exe") -and (Test-Path "$dir\node.exe") -and (Test-Path "$dir\qt\bin\klc-ui.exe") -and (Test-Path "$dir\ui\Main.qml") -and (Test-Path "$dir\langs\ru.txt.br") -and (Test-Path "$dir\licenses\third-party.txt"))
+          Check 'start menu and desktop shortcuts' ((Test-Path $menu) -and (Test-Path $desk))
+          Check 'autostart entry' ($null -ne (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).KLC)
+          Check 'uninstall entry' (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KLC')
+          Check 'agent running' ($null -ne (Get-Process klc -ErrorAction SilentlyContinue))
+          $key = if (Test-Path $status) { (Get-Content -Raw $status).Trim() } else { '' }
+          Write-Host "hotkey: $key"
+          Check 'agent registered a hotkey' ($key -and $key -ne '-')
+          Shot 'installed'
+          Set-Content -Path (Join-Path $env:APPDATA 'KLC\ui.json') -Value '{"langs":"ru-en"}' -Encoding ascii
+          if ($key -and $key -ne '-') {
+            Set-Clipboard -Value 'ghbdtn vbh'
+            [Native]::Press((Keys $key))
+            CopyFlow 'hotkey'
+          }
+          Set-Clipboard -Value 'ghbdtn vbh'
+          Start-Process -FilePath $menu
+          CopyFlow 'shortcut'
+          (Start-Process -FilePath "$dir\uninstall.exe" -ArgumentList '/S' -PassThru).WaitForExit()
+          for ($i = 0; $i -lt 60 -and (Test-Path "$dir\klc.exe"); $i++) { Start-Sleep -Milliseconds 500 }
+          Check 'files removed' (-not (Test-Path "$dir\klc.exe"))
+          Check 'shortcuts removed' (-not (Test-Path $menu) -and -not (Test-Path $desk))
+          Check 'autostart removed' ($null -eq (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).KLC)
+          Check 'agent stopped' ($null -eq (Get-Process klc -ErrorAction SilentlyContinue))
+          $server | Stop-Process -ErrorAction SilentlyContinue
+          exit $script:fail
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screens
+          path: windows-*.png
+
+  test-linux:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: build
+          path: dist
+      - run: sudo apt-get update && sudo apt-get install -y xvfb xclip xdotool imagemagick dbus-x11 dconf-gsettings-backend dconf-service gnome-settings-daemon-common libglib2.0-bin
+      - name: KLC-linux.deb and KLC-linux-x64.AppImage, hotkey on first start, window, removal
+        shell: bash
+        run: |
+          set -u
+          Xvfb :99 -screen 0 1600x1000x24 &
+          export DISPLAY=:99
+          sleep 1
+          dist=$PWD/dist
+          fail=0
+          check() { if eval "$2"; then echo "ok: $1"; else echo "FAIL: $1"; fail=1; fi; }
+          export XDG_CURRENT_DESKTOP=ubuntu:GNOME
+          eval "$(dbus-launch --sh-syntax)"
+          sudo apt-get install -y "$dist/KLC-linux.deb"
+          check 'apt installed KLC-linux.deb' 'dpkg -s klc > /dev/null 2>&1 && [ -x /usr/bin/klc ]'
+          printf 'ghbdtn vbh' | xclip -selection clipboard
+          (KLC_LANGS=ru-en klc > /dev/null 2>&1 &)
+          W=
+          for i in $(seq 1 120); do W=$(xdotool search --onlyvisible --name '^KLC( |$)' 2> /dev/null | head -1); [ -n "$W" ] && break; sleep 0.25; done
+          check 'window opens' '[ -n "$W" ]'
+          sleep 3
+          import -window root linux-window.png
+          xdotool windowfocus --sync "$W" 2> /dev/null
+          xdotool key Return
+          sleep 2
+          check 'Enter copies the fix' '[ "$(xclip -o -selection clipboard)" = "привет мир" ]'
+          check 'the first start bound the hotkey' 'grep -q "\"ok\": true" "$HOME/.local/share/klc/setup.json"'
+          check 'hotkey command' 'gsettings get org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/klc/ command | grep -q /usr/bin/klc'
+          sudo apt-get remove -y klc > /dev/null 2>&1
+          check 'package removed' '[ ! -e /usr/bin/klc ]'
+          rm -rf "$HOME/.local/share/klc" "$HOME/.local/share/applications/klc.qml.desktop"
+          cp "$dist/KLC-linux-x64.AppImage" "$HOME/KLC.AppImage"
+          chmod +x "$HOME/KLC.AppImage"
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          check 'AppImage starts' '"$HOME/KLC.AppImage" --version 2> /dev/null | grep -q "^[0-9]"'
+          printf 'ghbdtn vbh' | xclip -selection clipboard
+          (KLC_LANGS=ru-en "$HOME/KLC.AppImage" > /dev/null 2>&1 &)
+          W=
+          for i in $(seq 1 160); do W=$(xdotool search --onlyvisible --name '^KLC( |$)' 2> /dev/null | head -1); [ -n "$W" ] && break; sleep 0.25; done
+          check 'AppImage window opens' '[ -n "$W" ]'
+          sleep 3
+          import -window root linux-appimage.png
+          xdotool windowfocus --sync "$W" 2> /dev/null
+          xdotool key Return
+          sleep 2
+          check 'AppImage: Enter copies the fix' '[ "$(xclip -o -selection clipboard)" = "привет мир" ]'
+          check 'AppImage: menu entry points to the file' 'grep -q "Exec=$HOME/KLC.AppImage" "$HOME/.local/share/applications/klc.qml.desktop"'
+          check 'AppImage: hotkey command' 'gsettings get org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/klc/ command | grep -q KLC.AppImage'
+          exit $fail
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-screens
+          path: linux-*.png
+
+  test-mac:
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: build
+          path: dist
+      - name: KLC-macos-install.sh, agent, window, removal
+        shell: bash
+        run: |
+          set -u
+          dist=$PWD/dist
+          fail=0
+          check() { if eval "$2"; then echo "ok: $1"; else echo "FAIL: $1"; fail=1; fi; }
+          support="$HOME/Library/Application Support/KLC"
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$dist" > /dev/null 2>&1 &
+          server=$!
+          sleep 1
+          KLC_RELEASE_URL=http://127.0.0.1:8765 sh "$dist/KLC-macos-install.sh" 2>&1 | tee install.log
+          app=/Applications/KLC.app
+          [ -d "$app" ] || app="$HOME/Applications/KLC.app"
+          check 'KLC-macos-install.sh put KLC.app into Applications' '[ -x "$app/Contents/MacOS/klc" ]'
+          check 'no quarantine flag' '! xattr -p com.apple.quarantine "$app" > /dev/null 2>&1'
+          codesign --verify --deep --strict "$app" && echo "codesign: ok" || echo "codesign: not valid"
+          check 'agent registered the hotkey' '[ -s "$support/hotkey-active.txt" ]'
+          echo "hotkey: $(cat "$support/hotkey-active.txt" 2> /dev/null)"
+          check 'KLC-macos-install.sh names the hotkey' 'grep -q -e "нажми" -e "press" install.log'
+          check 'launch agent installed' '[ -f "$HOME/Library/LaunchAgents/com.klc.agent.plist" ]'
+          check 'agent running' 'pgrep -f "KLC.app/Contents/MacOS/klc --agent" > /dev/null'
+          printf '{"langs":"ru-en"}' > "$support/ui.json"
+          printf 'ghbdtn vbh' | pbcopy
+          "$app/Contents/MacOS/klc" --fire
+          for i in $(seq 1 60); do pgrep -f klc-ui > /dev/null && break; sleep 0.5; done
+          check 'agent opens the window' 'pgrep -f klc-ui > /dev/null'
+          sleep 5
+          screencapture -x macos-window.png
+          if osascript -e 'tell application "System Events" to key code 36' 2> /dev/null; then
+            sleep 3
+            check 'Enter copies the fix' '[ "$(pbpaste)" = "привет мир" ]'
+          else
+            echo "skip: no permission to send keys"
+          fi
+          pkill -f klc-ui
+          "$app/Contents/MacOS/klc" --uninstall
+          sleep 2
+          check 'launch agent removed' '[ ! -f "$HOME/Library/LaunchAgents/com.klc.agent.plist" ]'
+          check 'agent stopped' '! pgrep -f "KLC.app/Contents/MacOS/klc --agent" > /dev/null'
+          rm -rf "$app"
+          kill "$server" 2> /dev/null
+          exit $fail
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-screens
+          path: macos-*.png
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test-windows, test-linux, test-mac]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: build
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          cat > notes.md << EOF
+          Установка одной командой (скачивает нужный файл для твоей системы и процессора):
+
+          - Windows (PowerShell): \`irm https://github.com/$GITHUB_REPOSITORY/releases/latest/download/KLC-windows-install.ps1 | iex\`
+          - Arch: \`yay -S klc\`
+          - Debian, Ubuntu, Mint: \`curl -fL -o /tmp/KLC-linux.deb https://github.com/$GITHUB_REPOSITORY/releases/latest/download/KLC-linux.deb && sudo apt install /tmp/KLC-linux.deb\`
+          - Fedora: \`curl -fL -o /tmp/KLC-linux.rpm https://github.com/$GITHUB_REPOSITORY/releases/latest/download/KLC-linux.rpm && sudo dnf install /tmp/KLC-linux.rpm\`
+          - openSUSE: \`curl -fL -o /tmp/KLC-linux.rpm https://github.com/$GITHUB_REPOSITORY/releases/latest/download/KLC-linux.rpm && sudo zypper install --allow-unsigned-rpm /tmp/KLC-linux.rpm\`
+          - Любой другой или более старый Linux (AppImage, x64 и arm64): \`mkdir -p ~/Applications && curl -fL -o ~/Applications/KLC.AppImage "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/KLC-linux-\$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/').AppImage" && chmod +x ~/Applications/KLC.AppImage && ~/Applications/KLC.AppImage\`
+          - macOS (Терминал): \`curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/latest/download/KLC-macos-install.sh | sh\` (на macOS только так: KLC не подписан, и скачанный браузером zip macOS не откроет)
+
+          Windows вручную: скачай и запусти \`KLC-windows-x64-setup.exe\` (SmartScreen: «Подробнее» → «Выполнить в любом случае»).
+          EOF
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "KLC ${GITHUB_REF_NAME#v}" --notes-file notes.md KLC-windows-x64-setup.exe KLC-macos-arm64.zip KLC-macos-x64.zip KLC-linux.deb KLC-linux.rpm PKGBUILD KLC-macos-install.sh KLC-windows-install.ps1 SHA256SUMS

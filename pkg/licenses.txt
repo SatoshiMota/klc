@@ -1,0 +1,275 @@
+Third-party data in KLC
+
+The word lists, rules and layouts below live inside the language files: langs/en.txt (English, shared by every language) and
+langs/<code>.txt.br (one per language, brotli-compressed plain text, all of them inside KLC). node tests/tools/pack.js list <file> shows the parts.
+The code (klc.js) and the data files do not name their sources: everything about them is in this file. The tools named here
+(tests/tools, tests/uk, tests/langs) are working tools and are not part of the published repository.
+
+English (langs/en.txt)
+en/*.txt, tri_en.json: word frequencies and letter trigrams from wordfreq 3.1.1 (Robyn Speer, github.com/rspeer/wordfreq),
+  data CC BY-SA 4.0 (creativecommons.org/licenses/by-sa/4.0), code Apache-2.0. Distributed under CC BY-SA 4.0.
+rules_en.json: a few dozen hand-written entries and 41,500 pairs from the codespell dictionary (github.com/codespell-project/codespell,
+  dictionary.txt, derived from the English Wikipedia "Lists of common misspellings", CC BY-SA 3.0), picked by tests/tools/en_codespell.js.
+  Distributed under CC BY-SA 3.0.
+misspell_en.json: 2,576 regular expressions from the English Wikipedia typo list (Wikipedia:AutoWikiBrowser/Typos), CC BY-SA 4.0;
+  picked by tests/tools/enwiki_typos.js.
+typos_en.tsv: 1,764 typo pairs: 815 from the FCE and W&I+LOCNESS essays (BEA-2019 Shared Task, www.cl.cam.ac.uk/research/nl/bea2019st,
+  non-commercial use only), R:SPELL edits of the train parts, picked by tests/tools/bea_m2.js and tests/tools/pair_pick.js, under the
+  same terms; 949 from the GitHub Typo Corpus v1.0.0 (M. Hagiwara, M. Mita, github.com/mhagiwara/github-typo-corpus; terms of the
+  repositories the commits come from), English part only, every tenth repository left out.
+extra_en.txt: 1,619 words from code and documentation (args, func, bool, redis, stdout...) seen in corrected lines of the GitHub Typo
+  Corpus in at least five repositories; treated as known words.
+For evaluation only (not distributed): Roger Mitton's English typo corpora (dcs.bbk.ac.uk/~ROGER: Birkbeck, Aspell, Holbrook,
+  Wikipedia), W&I+LOCNESS dev, FCE test, Tatoeba sentences (tatoeba.org, CC BY 2.0 FR).
+
+Russian (langs/ru.txt)
+ru/*.txt, tri_ru.json: wordfreq 3.1.1 (CC BY-SA 4.0), word forms added from the OpenCorpora dictionary (opencorpora.org, CC BY-SA 3.0)
+  through pymorphy3 and pymorphy3-dicts-ru (MIT): tests/tools/expand_ru.py. Distributed under CC BY-SA.
+valid_ru: all word forms of the OpenCorpora dictionary (CC BY-SA 3.0) through pymorphy3 (tests/tools/build_valid.py) and the word forms
+  of ru_RU.dict from LanguageTool 6.6 (languagetool.org, LGPL 2.1; tests/tools/LtDump.java, merge_valid.py). Same terms.
+rules_ru.json: common mistakes. Some entries were found automatically in the train parts of RuSpellGold
+  (ai-forever/spellcheck_benchmark, MIT; tests/tools/mine_pairs.js --unknown), some were added by hand from common
+  colloquial spellings, a few phrases come from ru/replace.txt and 108 phrases from ru/grammar.xml of LanguageTool (LGPL 2.1; only rules
+  made of plain words, picked by hand), word forms from ru/hunspell/prohibit.txt of LanguageTool, words marked Dist/Infr in OpenCorpora
+  (ходют, ложут, ето...), mistakes found in the wordfreq list (tests/tools/freq_typos.py, checked by hand), a few pairs from popular
+  articles about common mistakes (mel.fm, sostav.ru) and well-known adverbs written as one word (наугад, вручную, впритык...).
+  The "colloquial" key: deliberately colloquial spellings (ваще, седня, тока...) that are suggested, never changed.
+  LanguageTool itself is not part of KLC: its other rules use its own XML engine with morphology and cannot be carried over.
+extra_ru.txt: an own list of modern and IT words (tests/tools/it_words.txt), forms through pymorphy3 (MIT) and OpenCorpora.
+names_ru.txt: forms from the frequency list that OpenCorpora (through pymorphy3) knows only as first names, surnames, patronymics and
+  place names (tests/tools/build_names.py); CC BY-SA 3.0. The two-letter words «аж, фу, ба, уф» were added to ru/ with wordfreq frequencies.
+compounds_ru.txt: hyphenated words from ru/compounds.txt of LanguageTool and its dictionary (tests/tools/lt_compounds.js), LGPL 2.1.
+The project started for personal use, and at the user's request sources under GPL and non-commercial licenses were taken too:
+phrases_ru.json: 1,418 regular expressions of common mistakes from chas-correct (github.com/nickkolok/chas-correct, dictionary.js),
+  GPL-3.0; picked by tests/tools/chas_import.js (no duplicates, no style rules or colloquial forms).
+typos_ru.tsv: 3,925 "typo -> word" pairs from the orfo_and_typos dataset of Kartaslov (github.com/dkulagin/kartaslov),
+  CC BY-NC-SA 4.0, only pairs confirmed by KLC's own model (tests/tools/kartaslov_pick.js; 50 more pairs checked by hand went
+  to rules_ru.json); 1,074 pairs from RuGECv1 (huggingface.co/datasets/alexanderpl/ru_gec_v1, a copy of p1746-lingua/ru-gec-v1,
+  Apache-2.0), source 3, single words with typos, picked by tests/tools/pair_pick.js. Derived data under the same terms.
+misspell_ru.json: 510 regular expressions from the Russian Wikipedia typo list (Wikipedia:AutoWikiBrowser/Typos), CC BY-SA 4.0;
+  converted to JavaScript syntax and picked by tests/tools/ruwiki_typos.js.
+bigrams_ru.bin: counts of words and of pairs of neighbouring words (numbers and 32-bit hashes only, no text), counted by
+  tests/tools/build_bigrams.py over three corpora: subtitles from Taiga (huggingface.co/datasets/cointegrated/taiga_stripped_rest,
+  CC BY-SA 3.0), Habr Q&A (huggingface.co/datasets/its5Q/habr_qna, CC0 1.0) and Russian Wikipedia
+  (huggingface.co/datasets/wikimedia/wikipedia, 20231101.ru, CC BY-SA 3.0). Distributed under CC BY-SA 3.0.
+Replacing look-alike letters of another alphabet is an idea from github.com/rin-nas/language-typos (MIT), with an own implementation.
+For evaluation only (not distributed): GitHubTypoCorpusRu from ai-forever/spellcheck_benchmark (MIT), LORuGEC
+  (github.com/ReginaNasyrova/LORuGEC), ai-forever/spellcheck_punctuation_benchmark (MIT, tests/tools/commas_gold.js), Universal
+  Dependencies for Russian (SynTagRus CC BY-NC-SA 4.0, Taiga, GSD CC BY-SA 4.0, PUD CC BY-SA 3.0; tests/tools/ud_commas.js),
+  Russian Learner Corpus (github.com/Russian-Learner-Corpus/rlc-annotated, MIT; tests/tools/rlc.js), inkoziev/spellchecker test.json
+  (MIT), MedSpellchecker test from BW/spellcheck_benchmark_actualized (MIT).
+
+Ukrainian (langs/uk.txt), built by tests/tools/build_uk.py
+uk/*.txt, tri_uk.json: wordfreq 3.1.1 (Ukrainian, large list), CC BY-SA 4.0; word forms added through pymorphy3 (MIT) and
+  pymorphy3-dicts-uk (data of VESUM / dict_uk, github.com/brown-uk/dict_uk), GPL-3.0.
+valid_uk: all word forms of pymorphy3-dicts-uk (GPL-3.0) except spellings that lost their apostrophe, «проєкт» as in the 2019
+  orthography; plus the words of the wordfreq list that the Ukrainian Hunspell dictionary of LibreOffice accepts (npm dictionary-uk 4.0.0,
+  github.com/wooorm/dictionaries, from dict_uk, GPL-3.0). Distributed under GPL-3.0.
+typos_uk.tsv: 1,058 "typo -> word" pairs from the train part of UA-GEC 2.1 (github.com/grammarly/ua-gec, CC BY 4.0): Spelling edits
+  where the original word is not in the dictionary and the corrected one is (tests/uk/typos.js). CC BY 4.0.
+rude_uk.txt: forms of swear words from the same dictionaries: KLC knows them but never offers them as a fix.
+For evaluation only: the test part of UA-GEC (CC BY 4.0), tests/uk/eval.js and tests/uk/layout.js.
+
+All other languages (langs/<code>.txt), built by tests/tools/make_pair.py and tests/tools/build_lang.py
+pair.json (keyboard layouts): from xkeyboard-config (the X11 layouts), MIT/X11; these are "key -> letter" tables, not code.
+  Layouts: il, ara, ir(pes), gr, th, bg(phonetic) and bg(bds), rs and rs(latin), kz, by, am(phonetic, eastern, western), ge, tj, kg, mn, ru(tt),
+  mk, ru(bak), ru(cv), uz(cyrillic), pk(urd-phonetic, urd-crulp), af(ps), cn(ug), iq(ku_ara), kh, mm, la, fr with be, ca(fr) and
+  ch(fr), de and ch(de), tr and tr(f), az(latin), cz and cz(qwerty), sk and sk(qwerty), lt, hu, hr, si, ee, lv, pl, ro(std), es,
+  pt and br(abnt2), it, vn.
+<code>/*.txt, tri_<code>.json (word frequencies and letter trigrams). All these sources are CC BY-SA 4.0 or compatible, and KLC's
+  frequency lists are distributed under CC BY-SA 4.0:
+  - wordfreq 3.1.1 (github.com/rspeer/wordfreq): he, ar, de, fr, es, pt, it, pl, cs (large lists); fa, el, bg, mk, ur, tr, sk, lt, hu,
+    sl, lv, ro, vi (small lists); sr and hr (the sh list; for sr converted to Cyrillic);
+  - FrequencyWords 2018 (github.com/hermitdave/FrequencyWords, counts from OpenSubtitles, CC BY-SA 4.0): fa, el, bg, sr, th (50k),
+    kk, mk, hy, ka, ur, de, fr, es, pt, it, pl, cs, sk, ro, hu, hr, sl, lt, lv, et, tr, vi;
+  - word counts over Wikipedia dumps (dumps.wikimedia.org, CC BY-SA 4.0), tests/tools/wiki_text.py: kk, be (be and be-tarask),
+    hy, ka, ur, mn, tt, ky, tg, ba, cv, ps, ug, ckb, km, my, lo, az, uz (the Latin-script Uzbek Wikipedia converted to Cyrillic by
+    tests/tools/uz_cyrillic.py).
+valid_<code>/*.txt (all word forms): words that a Hunspell dictionary accepts, forms from the frequency list and from the expanded
+  dictionary (unmunch), each one checked by hunspell itself. Each list is distributed under the terms of its dictionary:
+  he: he_IL (Hspell), AGPL-3.0+; ar: Ayaspell, GPL-2.0/LGPL-2.1/MPL-1.1; fa: Lilak (npm dictionary-fa 2.0.0), Apache-2.0;
+  el: el_GR, MPL-1.1/GPL-2/LGPL-2.1; bg: bg_BG, GPL-2; sr: sr (LibreOffice), GPL-2+/LGPL-2.1/MPL-1.1;
+  kk: kk_KZ, GPL-2+/LGPL-2.1+/MPL-1.1+; be: be_BY, CC BY-SA; hy: npm dictionary-hy 2.0.0, GPL-2.0/LGPL-2.1/MPL-1.1;
+  ka: npm dictionary-ka 2.0.0, MIT; mk: npm dictionary-mk 2.0.0, GPL-3.0; mn: mn_MN (Batmunkh Dorjgotov), LPPL-1.3+;
+  uz: uz_UZ (Cyrillic, Debian hunspell-uz), GPL-2+; de: de_DE (igerman98), GPL-2+; fr: fr (Dicollecte, Debian hunspell-fr-classical),
+  MPL-2.0; es: es (RLA-ES), GPL-3+/LGPL-3+/MPL-1.1+; pt: pt_PT, GPL-2/LGPL-2.1/MPL-1.1, and pt_BR (VERO), LGPL-3/MPL;
+  it: it_IT, GPL-3; pl: pl_PL (sjp.pl), GPL/LGPL/MPL/Apache-2.0/CC-SA-1.0; cs: cs_CZ, GPL-2; sk: sk_SK, GPL-2/LGPL-2.1/MPL-1.1;
+  ro: ro_RO, GPL-2/LGPL-2.1/MPL-1.1; hu: hu_HU (Magyarispell), GPL-3+/LGPL-3+/MPL-2.0+; hr: hr_HR, LGPL/SISSL;
+  sl: sl_SI, GPL/LGPL; lt: lt_LT, BSD-3-Clause; lv: lv_LV, LGPL-2.1+; et: et_EE (Institute of the Estonian Language,
+  Jaak Pruulmann), LGPL-2.1+; tr: tr_TR, MPL-2.0; vi: vi_VN, GPL-2.
+  Without a Hunspell dictionary (ur, tt, ky, tg, ba, cv, ps, ug, ckb, az): words seen at least three times in Wikipedia.
+  km, my, lo, th: no list (spelling is not checked).
+strip_<code>.txt (words written without accents and their usual accented forms): made from the frequency and word-form lists of the
+  same language, under the same terms.
+rude_<code>.txt (swear words that KLC never offers as a fix): ar, fa, th, de, fr, es, pt, it, pl, cs, hu, tr from the LDNOOBW lists
+  (github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words, CC BY 4.0); the others by word roots, picked from the
+  same dictionaries.
+For evaluation only (not distributed): the test parts of Universal Dependencies (github.com/UniversalDependencies; each corpus under its
+  own CC BY-SA or CC BY-NC-SA license) and sentences from the Wikipedia dumps above that were held out of the counts: tests/langs/eval.js.
+
+Programs inside the Windows and macOS versions (the Linux packages use the node and Qt of the system, nothing is bundled):
+- Qt (The Qt Company Ltd. and other contributors): libraries, plugins and QML modules under the LGPL-3.0, the qml program that shows
+  the window under the GPL-3.0 with the Qt GPL exception 1.0. Unmodified (on Windows qml.exe only gets KLC's icon). licenses/qt.txt,
+  written by pkg/build.js from the SBOM of the Qt packages, lists what is inside, where the source is, the parts of Qt that come from
+  other projects with their copyright notices, and the full license texts (pkg/spdx.txt, from github.com/spdx/license-list-data).
+- Node.js (OpenJS Foundation and Node.js contributors), MIT: licenses/node.txt is its LICENSE file, with the licenses of everything
+  inside node (V8, ICU, OpenSSL, libuv and others).
+- Windows: vcruntime140*.dll and msvcp140*.dll, the Microsoft Visual C++ runtime, redistributed under the Microsoft Visual Studio
+  terms for distributable code; klc.exe is KLC's own code (pkg/agent.c) compiled with Zig (MIT) against the mingw-w64 runtime
+  (ZPL-2.1, public domain and permissive licenses, mingw-w64.org); the installer is made with NSIS (zlib license).
+- macOS: Contents/MacOS/klc is KLC's own code (pkg/agent.c) compiled with Zig.
+
+The Linux AppImage (KLC-linux-x64.AppImage, KLC-linux-arm64.AppImage) contains, besides KLC:
+- Qt 6.8 and Node.js as above (licenses/qt.txt, licenses/node.txt), the Linux builds from download.qt.io and nodejs.org.
+- From Debian 10 and 11 packages, unmodified: xclip (GPL-2.0), wl-clipboard (GPL-3.0), libXmu and libXt (MIT/X11) for the
+  clipboard, and the xcb-util libraries Qt needs on X11 (MIT/X11). licenses/debian.txt lists every package with its download
+  address (the source package is in the same folder of archive.debian.org) and the copyright file of each.
+- The AppImage runtime from github.com/AppImage/type2-runtime (MIT), which contains libfuse (LGPL-2.1), squashfuse
+  (BSD-2-Clause) and zstd (BSD-3-Clause); the source is at the same address.
+
+Window fonts (ui/fonts): all under the SIL Open Font License 1.1; authors and the full license text are at the end of this file.
+The installers put this file and LICENSE (plus qt.txt and node.txt on Windows, macOS and in the AppImage, and debian.txt in
+the AppImage) into the licenses folder next to the program, as the OFL, CC BY-SA, GPL, LGPL and MIT require.
+Taken from github.com/google/fonts (folders ofl/...): static weights were made from the variable fonts and only Latin, Cyrillic, Greek,
+Hebrew and Vietnamese letters and signs were kept (fontTools: varLib.instancer + subset; tests/tools/fonts.py). These are modified
+versions, so they have their own family names (the license forbids modified versions to use reserved names such as "PT Serif",
+"Comfortaa", "Plex", "Press Start 2P"):
+  KLC Graphite = Manrope (The Manrope Project Authors), KLC Neon Display = Unbounded (The Unbounded Project Authors),
+  KLC Neon Text = Onest (The Onest Project Authors),
+  KLC Notebook Hand = Caveat (The Caveat Project Authors), KLC Notebook Text = PT Serif (ParaType Ltd.),
+  KLC Brutal = Rubik (The Rubik Project Authors), KLC Brutal Mono = IBM Plex Mono (IBM Corp.),
+  KLC Marshmallow = Nunito (The Nunito Project Authors), KLC Retro Pixel = Press Start 2P (The Press Start 2P Project Authors),
+  KLC Retro Mono = PT Mono (ParaType Ltd.).
+Each file has its own style name (Regular, Medium, SemiBold, Bold, ExtraBold).
+Colors of the palette styles come from open color schemes (color values only; no code or scheme files are used):
+  Catppuccin (MIT, github.com/catppuccin/catppuccin), Rosé Pine (MIT, rosepinetheme.com), Nord (MIT, nordtheme.com),
+  Tokyo Night (Apache-2.0, github.com/folke/tokyonight.nvim), Dracula (MIT, draculatheme.com), Gruvbox (MIT, github.com/morhetz/gruvbox),
+  Everforest (MIT, github.com/sainnhe/everforest), Kanagawa (MIT, github.com/rebelot/kanagawa.nvim).
+Interface translations (ui/i18n) are KLC's own.
+
+
+KLC window fonts (ui/fonts). Each has its own authors; the license is the same for all, the SIL Open Font License 1.1, its text is below.
+
+caveat:
+Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat)
+
+ibmplexmono:
+Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
+
+manrope:
+Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope)
+
+nunito:
+Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts/nunito)
+
+onest:
+Copyright 2021 The Onest Project Authors (https://github.com/googlefonts/onest)
+
+pressstart2p:
+Copyright 2012 The Press Start 2P Project Authors (cody@zone38.net), with Reserved Font Name "Press Start 2P".
+
+ptmono:
+﻿Copyright (c) 2011, ParaType Ltd. (http://www.paratype.com/public),
+with Reserved Font Names "PT Sans", "PT Serif", "PT Mono" and "ParaType".
+
+ptserif:
+Copyright (c) 2010, ParaType Ltd. (http://www.paratype.com/public),
+with Reserved Font Names "PT Sans", "PT Serif" and "ParaType".
+
+rubik:
+Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)
+
+unbounded:
+Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
