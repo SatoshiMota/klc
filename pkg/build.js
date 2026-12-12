@@ -909,6 +909,7 @@ function desktopEntry(ctx) {
     'Terminal=false',
     'StartupNotify=false',
     'StartupWMClass=klc.qml',
+    'X-KDE-Shortcuts=Meta+C',
     'Categories=Utility;TextTools;',
     ...desktopLines(ctx, 'Keywords', 'desktop_keywords'),
     '',

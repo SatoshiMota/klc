@@ -247,7 +247,7 @@ function uiDir(dir) {
   return { buffer, list, has, sign, ok: () => fs.existsSync(path.join(dir, 'Main.qml')), file: dir };
 }
 
-const VERSION = '1.0.3';
+const VERSION = '1.0.4';
 const REPO = 'SatoshiMota/klc';
 const LANGS_DIR = path.join(__dirname, 'langs');
 const HOME_LANGS = process.platform === 'win32' ? path.join(path.dirname(places.cache), 'langs') : path.join(places.data, 'langs');
@@ -6028,52 +6028,45 @@ function kdeForget(component) {
 
 function kdeSetup() {
   if (kga('allMainComponents', '', []) === null) return { ok: false, text: T('setup_kde_unreachable'), manual: true };
-  const now = keysOf(KDE_APP, '_launch');
-  const old = keysOf(HOTKEY_FILE, BIND_ACTION).concat(keysOf(KDE_APP, BIND_ACTION), keysOf('klc.desktop', '_launch'));
   const mine = [KDE_APP, HOTKEY_FILE, 'klc.desktop'];
   const others = kdeOwnBindings(mine);
-  const busy = (kga('globalShortcutsByKey', '(ai)(i)', [4, META_C, 0, 0, 0, 0]) || [[]])[0].filter(x => !mine.includes(x[2]));
-  let key = 0;
-  let plan = '';
-  if (now.length) {
-    key = now[0];
-    plan = 'kept';
-  } else if (old.length) {
-    key = old[0];
-    plan = 'moved';
-  } else if (kdeRemovedByUser()) {
-    plan = 'removed';
-  } else if (others.length) {
-    plan = 'own';
-  } else if (busy.length) {
-    plan = 'busy';
-  } else {
-    key = META_C;
-    plan = 'new';
-  }
+  const busy = () => (kga('globalShortcutsByKey', '(ai)(i)', [4, META_C, 0, 0, 0, 0]) || [[]])[0].filter(x => !mine.includes(x[2]));
+  const old = keysOf(HOTKEY_FILE, BIND_ACTION).concat(keysOf('klc.desktop', '_launch'));
   fs.rmSync(path.join(dataHome(), 'kglobalaccel', HOTKEY_FILE), { force: true });
   kdeForget(HOTKEY_FILE);
-  for (const [comp, action] of [[HOTKEY_FILE, BIND_ACTION], [HOTKEY_FILE, '_launch'], [KDE_APP, BIND_ACTION], ['klc.desktop', '_launch']]) {
+  for (const [comp, action] of [[HOTKEY_FILE, BIND_ACTION], [HOTKEY_FILE, '_launch'], ['klc.desktop', '_launch']]) {
     if (keysOf(comp, action).length || kga('getComponent', 's', [comp]) !== null) kga('unregister', 'ss', [comp, action]);
   }
-  let ok = !key;
-  if (key) {
+  const where = T('setup_where_kde', { name: BIND_NAME() });
+  const wait = () => {
+    for (let i = 0; i < 25 && !keysOf(KDE_APP, '_launch').length; i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+    return keysOf(KDE_APP, '_launch');
+  };
+  if (kdeRemovedByUser()) return { ok: true, text: T('setup_removed_where', { where }) };
+  if (others.length) return { ok: true, text: T('setup_own_kde', { keys: others.join(', '), name: BIND_NAME() }) };
+  let now = keysOf(KDE_APP, '_launch');
+  if (!now.length && process.env.KDE_SESSION_VERSION !== '5') {
+    const tool = ['kbuildsycoca6', 'kbuildsycoca5'].find(t => clipboard.has(t));
+    if (tool) spawnSync(tool, [], { stdio: 'ignore', timeout: 60000 });
+    now = wait();
+  }
+  if (!now.length && process.env.KDE_SESSION_VERSION === '5' && !busy().length) {
+    const key = old[0] || META_C;
     for (let i = 0; i < 20 && kga('getComponent', 's', [KDE_APP]) === null; i++) {
       kga('doRegister', 'as', [4, KDE_APP, '_launch', 'KLC', BIND_NAME()]);
       if (kga('getComponent', 's', [KDE_APP]) !== null) break;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
     }
     kga('setShortcutKeys', 'asa(ai)u', [4, KDE_APP, '_launch', 'KLC', BIND_NAME(), 1, 4, key, 0, 0, 0, 6]);
-    ok = keysOf(KDE_APP, '_launch').includes(key);
+    now = keysOf(KDE_APP, '_launch');
   }
-  const where = T('setup_where_kde', { name: BIND_NAME() });
-  if (key && !ok) return { ok: false, text: T('setup_kde_refused', { key: keyName(key) }), manual: true, where };
-  if (plan === 'new') return { ok: true, fresh: true, key: 'Meta+C', text: T('setup_set', { key: 'Meta+C', name: BIND_NAME(), where }) };
-  if (plan === 'kept') return { ok: true, key: keyName(key), text: T('setup_kept', { key: keyName(key), name: BIND_NAME() }) };
-  if (plan === 'moved') return { ok: true, key: keyName(key), text: T('setup_moved', { key: keyName(key), name: BIND_NAME() }) };
-  if (plan === 'removed') return { ok: true, text: T('setup_removed_where', { where }) };
-  if (plan === 'own') return { ok: true, text: T('setup_own_kde', { keys: others.join(', '), name: BIND_NAME() }) };
-  return { ok: false, text: T('setup_busy', { key: 'Meta+C', list: busy.map(x => `«${x[3] || x[2]}: ${x[1] || x[0]}»`).join(', '), where }), busy: true };
+  if (now.length) {
+    if (now[0] === META_C) return { ok: true, fresh: true, key: 'Meta+C', text: T('setup_set', { key: 'Meta+C', name: BIND_NAME(), where }) };
+    return { ok: true, key: keyName(now[0]), text: T('setup_kept', { key: keyName(now[0]), name: BIND_NAME() }) };
+  }
+  const taken = busy();
+  if (taken.length) return { ok: false, text: T('setup_busy', { key: 'Meta+C', list: taken.map(x => `«${x[3] || x[2]}: ${x[1] || x[0]}»`).join(', '), where }), busy: true };
+  return { ok: false, text: T('setup_kde_refused', { key: 'Meta+C' }), manual: true, where };
 }
 
 function gvString(text) {
@@ -6336,6 +6329,7 @@ function menuEntryText() {
     'Terminal=false',
     'StartupNotify=false',
     `StartupWMClass=${APP_ID}`,
+    'X-KDE-Shortcuts=Meta+C',
     'Categories=Utility;TextTools;',
     ...desktopLines('Keywords', 'desktop_keywords'),
     '',
