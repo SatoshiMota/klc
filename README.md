@@ -59,25 +59,30 @@ yay -S klc
 Debian 12+, Ubuntu 23.04+, Mint 22+:
 
 ```sh
-curl -fL -o /tmp/KLC-linux.deb https://github.com/SatoshiMota/klc/releases/latest/download/KLC-linux.deb && sudo apt install /tmp/KLC-linux.deb
+curl -fL -o /tmp/KLC-linux.deb https://github.com/SatoshiMota/klc/releases/latest/download/KLC-linux.deb
+sudo apt install /tmp/KLC-linux.deb
 ```
 
 Fedora:
 
 ```sh
-curl -fL -o /tmp/KLC-linux.rpm https://github.com/SatoshiMota/klc/releases/latest/download/KLC-linux.rpm && sudo dnf install /tmp/KLC-linux.rpm
+curl -fL -o /tmp/KLC-linux.rpm https://github.com/SatoshiMota/klc/releases/latest/download/KLC-linux.rpm
+sudo dnf install /tmp/KLC-linux.rpm
 ```
 
 openSUSE:
 
 ```sh
-curl -fL -o /tmp/KLC-linux.rpm https://github.com/SatoshiMota/klc/releases/latest/download/KLC-linux.rpm && sudo zypper install --allow-unsigned-rpm /tmp/KLC-linux.rpm
+curl -fL -o /tmp/KLC-linux.rpm https://github.com/SatoshiMota/klc/releases/latest/download/KLC-linux.rpm
+sudo zypper install --allow-unsigned-rpm /tmp/KLC-linux.rpm
 ```
 
 Any other or older Linux (AppImage):
 
 ```sh
-mkdir -p ~/Applications && curl -fL -o ~/Applications/KLC.AppImage "https://github.com/SatoshiMota/klc/releases/latest/download/KLC-linux-$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/').AppImage" && chmod +x ~/Applications/KLC.AppImage && ~/Applications/KLC.AppImage
+mkdir -p ~/Applications
+curl -fL -o ~/Applications/KLC.AppImage "https://github.com/SatoshiMota/klc/releases/latest/download/KLC-linux-$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/').AppImage"
+chmod +x ~/Applications/KLC.AppImage && ~/Applications/KLC.AppImage
 ```
 
 The packages use your system's node and Qt (6.4 or newer), so they run on any processor but need a recent distribution. The AppImage carries its own node and Qt and installs nothing into the system. The x64 AppImage needs glibc 2.28: Ubuntu 20.04, Debian 10, RHEL, Alma and Rocky 8, openSUSE Leap 15 or newer. The arm64 one needs glibc 2.38: Ubuntu 24.04, Debian 13, Fedora 39 or newer, so not Raspberry Pi OS 12. If it says FUSE is missing, install `fuse3`.

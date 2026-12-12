@@ -334,7 +334,7 @@ static void maskWin(void) {
 static LRESULT CALLBACK keyProc(int code, WPARAM wp, LPARAM lp) {
   if (code == HC_ACTION) {
     KBDLLHOOKSTRUCT *k = (KBDLLHOOKSTRUCT *)lp;
-    if (!(k->flags & LLKHF_INJECTED) && k->vkCode == hookVk) {
+    if (k->vkCode == hookVk) {
       if (wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN) {
         BOOL win = held(VK_LWIN) || held(VK_RWIN);
         BOOL ctrl = held(VK_CONTROL);

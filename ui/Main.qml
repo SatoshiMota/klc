@@ -1689,7 +1689,7 @@ ApplicationWindow {
 
     function placeChooser() {
         var chooser = chooserLoader.item
-        if (!chooser || !chooser.opened || !chooserAt) return
+        if (!chooser || !chooser.visible || !chooserAt) return
         var s = segOf(chooserAt.m)
         if (!s) return
         var pos = editor.mapToItem(Overlay.overlay, s.x1, s.y + s.h + 4)
@@ -1902,6 +1902,7 @@ ApplicationWindow {
         onLoaded: {
             item.widthChanged.connect(win.placeChooser)
             item.heightChanged.connect(win.placeChooser)
+            item.opened.connect(win.placeChooser)
         }
     }
 
