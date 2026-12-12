@@ -201,7 +201,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             objectName: 'done'
             label: win.t('settings_done')
-            onClicked: win.closeGallery()
+            onClicked: win.closeGallery(true)
         }
     }
 
@@ -314,6 +314,32 @@ Item {
 
             Item {
                 width: parent.width
+                height: Math.max(32, checkText.implicitHeight + 8)
+                visible: win.canUpdate && win.update === null
+                Text {
+                    id: checkText
+                    anchors.left: parent.left
+                    anchors.right: checkChip.left
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    wrapMode: Text.WordWrap
+                    text: win.updCheck === 'checking' ? win.t('update_checking') : win.updCheck === 'latest' ? win.t('update_latest', { current: win.appVersion }) : win.updCheck === 'failed' ? win.t('update_check_failed') : win.t('update_version', { current: win.appVersion })
+                    color: win.updCheck === 'failed' ? theme.red : theme.muted
+                    font.family: theme.uiFont
+                    font.pointSize: theme.uiSize
+                }
+                Chip {
+                    id: checkChip
+                    objectName: 'update-check'
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: win.t('update_check')
+                    onTap: win.checkUpdates()
+                }
+            }
+
+            Item {
+                width: parent.width
                 height: 32
                 Text {
                     anchors.left: parent.left
@@ -326,7 +352,7 @@ Item {
                 Chip {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    text: (win.lang === '' ? win.t('packs_pick') : win.packName(win.lang)) + (gallery.langOpen ? '  ▴' : '  ▾')
+                    text: (win.langPending !== null ? (win.langPending === '' ? win.t('settings_system', { name: win.packName(win.langSystem) }) : win.packName(win.langPending)) : win.lang === '' ? win.t('packs_pick') : win.packName(win.lang)) + (gallery.langOpen ? '  ▴' : '  ▾')
                     on: win.lang === '' && !gallery.langOpen
                     onTap: gallery.langOpen = !gallery.langOpen
                 }
@@ -345,7 +371,7 @@ Item {
             Picker {
                 visible: gallery.langOpen
                 items: (win.langSystem !== '' ? [{ code: '', name: win.t('settings_system', { name: win.packName(win.langSystem) }) }] : []).concat(win.packs.map(function (p) { return { code: p.id, name: p.name } }))
-                current: win.langChosen
+                current: win.langPending !== null ? win.langPending : win.langChosen
                 onPicked: function (code) { win.switchLangs(code) }
             }
 
@@ -363,7 +389,7 @@ Item {
                 Chip {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    text: (win.uiChosen === '' ? win.t('settings_system', { name: win.uiName(win.uiLang) }) : win.uiName(win.uiLang)) + (gallery.uiOpen ? '  ▴' : '  ▾')
+                    text: (win.uiPending !== null ? (win.uiPending === '' ? win.t('settings_system', { name: win.uiName(win.uiSystem) }) : win.uiName(win.uiPending)) : win.uiChosen === '' ? win.t('settings_system', { name: win.uiName(win.uiLang) }) : win.uiName(win.uiLang)) + (gallery.uiOpen ? '  ▴' : '  ▾')
                     onTap: gallery.uiOpen = !gallery.uiOpen
                 }
             }
@@ -371,7 +397,7 @@ Item {
             Picker {
                 visible: gallery.uiOpen
                 items: [{ code: '', name: win.t('settings_system', { name: win.uiName(win.uiSystem) }) }].concat(win.uiLangs)
-                current: win.uiChosen
+                current: win.uiPending !== null ? win.uiPending : win.uiChosen
                 onPicked: function (code) { win.setUiLang(code) }
             }
 

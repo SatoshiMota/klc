@@ -247,7 +247,7 @@ function uiDir(dir) {
   return { buffer, list, has, sign, ok: () => fs.existsSync(path.join(dir, 'Main.qml')), file: dir };
 }
 
-const VERSION = '1.0.1';
+const VERSION = '1.0.2';
 const REPO = 'SatoshiMota/klc';
 const LANGS_DIR = path.join(__dirname, 'langs');
 const HOME_LANGS = process.platform === 'win32' ? path.join(path.dirname(places.cache), 'langs') : path.join(places.data, 'langs');
@@ -480,9 +480,11 @@ const pairs = (() => {
 
   function system() {
     const ui = settings().uiLang;
-    const tag = process.env.KLC_UI_LANG || (typeof ui === 'string' && ui) || locale.system();
-    const sys = `${String(tag).toLowerCase().split('-')[0]}-en`;
-    return files().includes(sys) ? sys : '';
+    const pairOf = tag => `${String(tag || '').toLowerCase().split('-')[0]}-en`;
+    for (const tag of [process.env.KLC_UI_LANG || (typeof ui === 'string' && ui), locale.system()]) {
+      if (tag && files().includes(pairOf(tag))) return pairOf(tag);
+    }
+    return '';
   }
 
   function id() {
@@ -490,7 +492,7 @@ const pairs = (() => {
     return chosen;
   }
 
-  return { id, files, file, codes, wanted, system };
+  return { id, files, file, codes, wanted, system, settings };
 })();
 
 const store = (() => {
@@ -5663,18 +5665,22 @@ function serve(box) {
       if (box.me) box.me.stop();
       return;
     }
-    if (req.method === 'POST' && url.pathname === `/${token}/langs`) {
+    if (req.method === 'POST' && url.pathname === `/${token}/languages`) {
       readJson(req, 4096).then(data => {
-        const id = String((data && data.id) || '');
-        if (id && !pairs.files().includes(id)) {
-          res.writeHead(400).end();
-          return;
+        const patch = {};
+        if (data && typeof data.langs === 'string') {
+          if (data.langs && !pairs.files().includes(data.langs)) {
+            res.writeHead(400).end();
+            return;
+          }
+          patch.langs = data.langs;
         }
+        if (data && typeof data.uiLang === 'string') patch.uiLang = data.uiLang === '' || i18n.available().includes(data.uiLang) ? data.uiLang : '';
         res.writeHead(204).end();
-        storeUi({ langs: id });
-        const next = id || pairs.system();
-        if (next === pairs.id()) return;
-        log(`language pair: ${pairs.id()} -> ${next || 'none'}`);
+        if (!Object.keys(patch).length) return;
+        if ('uiLang' in patch && !('langs' in patch) && !pairs.settings().langs && pairs.id()) patch.langs = pairs.id();
+        storeUi(patch);
+        log(`languages: ${JSON.stringify(patch)}`);
         relaunch();
       });
       return;
@@ -5684,12 +5690,9 @@ function serve(box) {
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(updates.view()));
       return;
     }
-    if (req.method === 'POST' && url.pathname === `/${token}/uilang`) {
-      readJson(req, 4096).then(data => {
-        const code = data && typeof data.code === 'string' ? data.code : '';
-        storeUi({ uiLang: code === '' || i18n.available().includes(code) ? code : '' });
-        res.writeHead(204).end();
-        relaunch();
+    if (req.method === 'POST' && url.pathname === `/${token}/update-check`) {
+      updates.check().then(r => {
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ...(r || {}), update: updates.view() }));
       });
       return;
     }
@@ -6559,13 +6562,15 @@ const updates = (() => {
   }
 
   async function check() {
-    if (!target()) return;
+    if (!target()) return { error: 'unsupported' };
     try {
       const version = await latest();
       save({ next: Date.now() + CHECK, latest: version });
+      return { latest: version };
     } catch (err) {
       log(`update check: ${err && err.message ? err.message : err}`);
       save({ next: Date.now() + DAY });
+      return { error: err && err.message ? err.message : String(err) };
     }
   }
 

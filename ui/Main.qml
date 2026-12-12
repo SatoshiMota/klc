@@ -78,10 +78,43 @@ ApplicationWindow {
         langSystem = data.langSystem ? data.langSystem : ''
     }
 
+    property var uiPending: null
+    property var langPending: null
+    property string updCheck: ''
+
     function setUiLang(code) {
-        if (server === '' || code === uiChosen) return
-        uiChosen = code
-        request('POST', server + '/uilang', JSON.stringify({ code: code }), function () {})
+        uiPending = code === uiChosen ? null : code
+    }
+
+    function applyLanguages() {
+        var body = {}
+        if (uiPending !== null) body.uiLang = uiPending
+        if (langPending !== null) body.langs = langPending
+        uiPending = null
+        langPending = null
+        if (server === '' || Object.keys(body).length === 0) return
+        if (body.langs !== undefined) langChosen = body.langs
+        saveUi()
+        request('POST', server + '/languages', JSON.stringify(body), function () {})
+    }
+
+    function checkUpdates() {
+        if (server === '' || updCheck === 'checking') return
+        updCheck = 'checking'
+        request('POST', server + '/update-check', '', function (code, text) {
+            var v = null
+            try { v = JSON.parse(text) } catch (e) {}
+            if (code !== 200 || !v) {
+                updCheck = 'failed'
+                return
+            }
+            if (v.update) {
+                updCheck = ''
+                update = v.update
+            } else {
+                updCheck = v.error ? 'failed' : 'latest'
+            }
+        })
     }
 
     function applyI18n(data) {
@@ -1312,10 +1345,7 @@ ApplicationWindow {
     }
 
     function switchLangs(id) {
-        if (id === langChosen || server === '') return
-        langChosen = id
-        saveUi()
-        request('POST', server + '/langs', JSON.stringify({ id: id }), function () {})
+        langPending = id === langChosen ? null : id
     }
 
     function leave(code, report) {
@@ -1597,7 +1627,7 @@ ApplicationWindow {
 
     function openGallery() {
         if (galleryOpen) {
-            closeGallery()
+            closeGallery(true)
             return
         }
         if (chooserLoader.item) chooserLoader.item.close()
@@ -1609,7 +1639,11 @@ ApplicationWindow {
         galleryOpen = true
     }
 
-    function closeGallery() {
+    function closeGallery(apply) {
+        if (apply) applyLanguages()
+        uiPending = null
+        langPending = null
+        if (updCheck !== 'checking') updCheck = ''
         theme.preview = ''
         galleryOpen = false
         keyHandler.forceActiveFocus()

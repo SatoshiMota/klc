@@ -161,7 +161,7 @@ Where typos are only highlighted, a wrong fix is too likely, and a wrong fix is 
 
 KLC doesn't send or store your text. The window talks to the engine only inside your computer (`127.0.0.1`).
 
-Online, KLC only checks for updates: every 3 days it asks GitHub for the latest release and sends nothing else. A downloaded update is checked against the release's `SHA256SUMS` before it is installed. To turn the check off, put `{"off": true}` into `update.json` in the settings folder. KLC uses `HTTPS_PROXY` (or `ALL_PROXY`) and `NO_PROXY` from the environment.
+Online, KLC only checks for updates: every 3 days, or when you press Check for updates in Settings, it asks GitHub for the latest release and sends nothing else. A downloaded update is checked against the release's `SHA256SUMS` before it is installed. To turn the check off, put `{"off": true}` into `update.json` in the settings folder. KLC uses `HTTPS_PROXY` (or `ALL_PROXY`) and `NO_PROXY` from the environment.
 
 The settings folder holds your settings, the word variants you picked (`learned.json`) and a log without any text (`debug.log`). All languages are compressed inside KLC (81 MB). The one you use is unpacked once (0.5 to 55 MB) and replaced when you pick another language or install a version with a newer dictionary.
 
