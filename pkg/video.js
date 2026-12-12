@@ -106,8 +106,7 @@ async function record(ctx, qml, code) {
   };
   const caption = (text, extra = {}) => set({ caption: text, keys: [], platforms: [], ...extra });
   const raw = path.join(work, 'raw.mkv');
-  const mp4 = path.join(ctx.root, 'docs', `klc-demo-${code}.mp4`);
-  const webp = path.join(ctx.root, '.github', `klc-demo-${code}.webp`);
+  const webp = path.join(ctx.out, 'media', `klc-demo-${code}.webp`);
   let mouse = [W * S / 2, (H - 60) * S];
   const glide = async (tx, ty, ms = 450) => {
     const steps = Math.max(10, Math.round(ms / 16));
@@ -319,9 +318,8 @@ async function record(ctx, qml, code) {
       const r = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', raw, ...args], { stdio: 'inherit' });
       if (r.status !== 0) throw new Error(`ffmpeg could not make ${what}`);
     };
-    enc(['-vf', `scale=${W}:${H}:flags=lanczos`, '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-tune', 'stillimage', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4], path.basename(mp4));
     enc(['-vf', 'fps=15,scale=1200:-2:flags=lanczos', '-c:v', 'libwebp_anim', '-lossless', '0', '-quality', '82', '-compression_level', '4', '-loop', '0', '-an', webp], path.basename(webp));
-    return [mp4, webp];
+    return [webp];
   } catch (err) {
     const shot = path.join(ctx.out, `video-${code}-failed.png`);
     spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-video_size', `${W * S}x${H * S}`, '-i', `:${n}`, '-frames:v', '1', shot], { stdio: 'ignore' });
@@ -344,12 +342,12 @@ module.exports = async function video(ctx) {
   const qml = qmlTool();
   if (!qml) throw new Error('qml from Qt 6 is missing (Arch: qt6-declarative, Debian/Ubuntu: qml6-module-qtquick and qt6-declarative-dev-tools)');
   fs.mkdirSync(ctx.out, { recursive: true });
-  fs.mkdirSync(path.join(ctx.root, 'docs'), { recursive: true });
+  fs.mkdirSync(path.join(ctx.out, 'media'), { recursive: true });
   console.log('Two demo videos: English interface with German text, Russian interface with Russian text. A few minutes.');
   const made = [];
   for (const code of Object.keys(SCENES)) made.push(...(await record(ctx, qml, code)));
   const mb = f => (fs.statSync(f).size / 1048576).toFixed(1);
   for (const f of made) console.log(`  ${path.relative(ctx.root, f)}  ${mb(f)} MB`);
-  console.log('README.md shows the .webp files; the .mp4 files are the player page (docs/index.html, GitHub Pages).');
+  console.log('README.md shows them from the media branch on GitHub; the release commands in RELEASE.md push build/media there.');
   return [];
 };

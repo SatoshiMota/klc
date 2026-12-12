@@ -22,11 +22,11 @@ Copy the text, press the hotkey, check the result, press Enter. The fixed text i
 | `Vieejt Nam` | Việt Nam |
 | `руддщ` | hello |
 
-Two demos: German typed on an English keyboard, then Russian. Click one to open it in a player.
+Demos: German typed on an English keyboard, then Russian.
 
-<a href="https://satoshimota.github.io/klc/#en"><img src=".github/klc-demo-en.webp" width="880" alt="KLC demo: German typed on an English keyboard is fixed, marked words show their options, capital letters are added with a click, window styles are tried in Settings"></a>
+<img src="https://raw.githubusercontent.com/SatoshiMota/klc/media/klc-demo-en.webp" width="880" alt="KLC demo: German typed on an English keyboard is fixed, marked words show their options, capital letters are added with a click, window styles are tried in Settings">
 
-<a href="https://satoshimota.github.io/klc/#ru"><img src=".github/klc-demo-ru.webp" width="880" alt="KLC demo in Russian: Russian typed in the English layout is fixed, commas are added, capital letters are added all at once, window styles are tried in Settings"></a>
+<img src="https://raw.githubusercontent.com/SatoshiMota/klc/media/klc-demo-ru.webp" width="880" alt="KLC demo in Russian: Russian typed in the English layout is fixed, commas are added, capital letters are added all at once, window styles are tried in Settings">
 
 ## Windows 10 and 11
 
@@ -183,7 +183,7 @@ Missing tools (curl, 7z, rsvg-convert, rpmbuild, mksquashfs; for the video also 
 
 `--build langs` compresses every changed `langs/<code>.txt` and updates `langs/index.json`. The plain `.txt` files (462 MB) aren't in the repository; when one sits next to its `.txt.br`, `node klc.js` reads it directly. A language file is plain text: unpack it with `brotli -d ru.txt.br` and open it in any editor. It starts with a description and a table of contents, followed by word lists with frequencies, word forms, the keyboard layout and the rules.
 
-`--build video` records both demos on a virtual screen with the KLC from this folder, in a few minutes. It writes the animations at the top of this page (`.github/klc-demo-*.webp`) and the videos for the player (`docs/klc-demo-*.mp4`).
+`--build video` records both demos on a virtual screen with the KLC from this folder, in a few minutes, into `build/media/`. The animations at the top of this page come from the `media` branch, which holds only the latest pair.
 
 All the code is in `klc.js`, the window in `ui/` (Qt Quick), the build in `pkg/build.js`. The Windows, macOS and AppImage versions carry their own node and Qt; the Linux packages use the system's.
 

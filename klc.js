@@ -247,7 +247,7 @@ function uiDir(dir) {
   return { buffer, list, has, sign, ok: () => fs.existsSync(path.join(dir, 'Main.qml')), file: dir };
 }
 
-const VERSION = '1.0.2';
+const VERSION = '1.0.3';
 const REPO = 'SatoshiMota/klc';
 const LANGS_DIR = path.join(__dirname, 'langs');
 const HOME_LANGS = process.platform === 'win32' ? path.join(path.dirname(places.cache), 'langs') : path.join(places.data, 'langs');
@@ -6690,11 +6690,11 @@ const updates = (() => {
       save({ status: 'ready', progress: 100 });
       await idle();
       log(`update: ${VERSION} -> ${version}`);
-      save({ status: 'installing', pid: 0 });
+      save({ status: 'installing', pid: 0, at: Date.now() });
       if (t.appimage) applyAppImage(t, file);
       else if (t.linux) applyLinux(t, file);
       else if (t.bundle) applyMac(t, file, version);
-      else spawn(file, ['/S'], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', err => log(`update: ${err.message}`)).unref();
+      else spawn(file, ['/S', '/OPEN'], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', err => log(`update: ${err.message}`)).unref();
     } catch (err) {
       const message = err && err.message ? err.message : String(err);
       log(`update: ${message}`);
@@ -6702,7 +6702,12 @@ const updates = (() => {
     }
   }
 
-  return { start, check, run, view, install, newer, can: () => Boolean(target()) };
+  function installing() {
+    const st = state();
+    return st.status === 'installing' && Date.now() - (st.at || 0) < 600000;
+  }
+
+  return { start, check, run, view, install, newer, installing, can: () => Boolean(target()) };
 
 })();
 
@@ -6720,6 +6725,7 @@ async function main() {
     console.log(`KLC ${VERSION}`);
     return;
   }
+  for (let i = 0; i < 240 && !qmlRuntime() && updates.installing(); i++) await new Promise(r => setTimeout(r, 500));
   if (!qmlRuntime()) {
     const hint = packageHint();
     notify(T(hint ? 'notify_no_qml_hint' : 'notify_no_qml', { hint }));

@@ -109,6 +109,15 @@ Item {
                 TapHandler { onTapped: picker.picked(prow.modelData.code) }
             }
         }
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.NoButton
+            onWheel: function (w) {
+                var dy = w.pixelDelta.y !== 0 ? w.pixelDelta.y : w.angleDelta.y / 120 * picker.rowH * 2
+                plist.contentY = Math.max(plist.originY, Math.min(plist.originY + plist.contentHeight - plist.height, plist.contentY - dy))
+                w.accepted = true
+            }
+        }
     }
 
     Component.onCompleted: flick.forceActiveFocus()
@@ -340,32 +349,27 @@ Item {
 
             Item {
                 width: parent.width
-                height: 32
+                height: Math.max(32, pairLabel.implicitHeight + 8)
                 Text {
+                    id: pairLabel
                     anchors.left: parent.left
+                    anchors.right: pairChip.left
+                    anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    text: win.t('settings_languages')
+                    wrapMode: Text.WordWrap
+                    text: win.t('settings_languages') + ': English +'
                     color: theme.muted
                     font.family: theme.uiFont
                     font.pointSize: theme.uiSize
                 }
                 Chip {
+                    id: pairChip
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     text: (win.langPending !== null ? (win.langPending === '' ? win.t('settings_system', { name: win.packName(win.langSystem) }) : win.packName(win.langPending)) : win.lang === '' ? win.t('packs_pick') : win.packName(win.lang)) + (gallery.langOpen ? '  ▴' : '  ▾')
                     on: win.lang === '' && !gallery.langOpen
                     onTap: gallery.langOpen = !gallery.langOpen
                 }
-            }
-
-            Text {
-                width: parent.width
-                visible: gallery.langOpen || win.lang === ''
-                wrapMode: Text.WordWrap
-                text: win.t('packs_none')
-                color: win.lang === '' ? theme.ink : theme.muted
-                font.family: theme.uiFont
-                font.pointSize: win.lang === '' ? theme.uiSize : Math.min(theme.smallSize, 10)
             }
 
             Picker {

@@ -996,6 +996,7 @@ SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 RequestExecutionLevel user
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
 Name "KLC"
 Caption "$(inst_caption)"
 UninstallCaption "$(inst_uncaption)"
@@ -1118,6 +1119,12 @@ Section "KLC"
   none:
   StrCpy $Done "$(inst_key_none)$3"
   set:
+  ${'$'}{GetParameters} $R0
+  ClearErrors
+  ${'$'}{GetOptions} $R0 "/OPEN" $R1
+  IfErrors opened
+  Exec '"$INSTDIR\klc.exe" --open'
+  opened:
 SectionEnd
 
 Section "Uninstall"
