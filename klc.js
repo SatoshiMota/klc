@@ -247,7 +247,7 @@ function uiDir(dir) {
   return { buffer, list, has, sign, ok: () => fs.existsSync(path.join(dir, 'Main.qml')), file: dir };
 }
 
-const VERSION = '1.0.4';
+const VERSION = '1.0.5';
 const REPO = 'SatoshiMota/klc';
 const LANGS_DIR = path.join(__dirname, 'langs');
 const HOME_LANGS = process.platform === 'win32' ? path.join(path.dirname(places.cache), 'langs') : path.join(places.data, 'langs');
@@ -1905,9 +1905,9 @@ const speller = (() => {
     return [a, z];
   }
 
-  function ruleChange(text, found, to, index) {
+  function ruleChange(text, found, to, index, nouns = false) {
     const initial = found[0];
-    if (initial !== initial.toLowerCase() && found !== found.toUpperCase() && !atSentenceStart(text, index)) return null;
+    if (!nouns && initial !== initial.toLowerCase() && found !== found.toUpperCase() && !atSentenceStart(text, index)) return null;
     if (found.length <= 3 && found.length > 1 && found === found.toUpperCase()) return null;
     const [a, z] = tokenBounds(text, index, index + found.length);
     if (SKIP_TOKEN_RE.test(text.slice(a, z))) return null;
@@ -1957,7 +1957,7 @@ const speller = (() => {
       const to = rules[code].words.get(found.toLowerCase());
       if (to === undefined || taken.some(([a, z]) => m.index < z && a < m.index + found.length)) continue;
       if (/^['’]\p{L}/u.test(text.slice(m.index + found.length)) || /\p{L}['’]$/u.test(text.slice(Math.max(0, m.index - 2), m.index))) continue;
-      const c = ruleChange(text, found, to, m.index);
+      const c = ruleChange(text, found, to, m.index, code === 'de' && /^\p{Lu}/u.test(to));
       if (c) changes.push(c);
     }
     changes.sort((x, y) => x.index - y.index);
@@ -3385,21 +3385,27 @@ const latin = (() => {
   let endRe = null;
   const SKIP = { test: tok => {
     if (!skipRe) {
-      const lettered = (ch, v) => /\p{L}/u.test(layouts.convert(ch, 'en', N(), v)) || [...'aeiouyzcnrsdlt'].some(x => {
+      const lettered = (ch, v) => /[\p{L}'’-]/u.test(layouts.convert(ch, 'en', N(), v)) || [...'aeiouyzcnrsdlt'].some(x => {
         const c = layouts.convert(ch + x, 'en', N(), v);
         return [...c].length === 1 && /\p{L}/u.test(c);
       });
       const keep = [...CODE_CHARS].filter(ch => !layouts.variants().some(v => lettered(ch, v)));
       const cls = keep.map(ch => `\\${ch}`).join('');
       skipRe = new RegExp(`${cls ? `[${cls}]|` : ''}^[a-z][a-z0-9+.-]*:\\/\\/|^www\\.|\\S@\\S+\\.[a-z]{2,}|\\.[a-z]{2,4}\\/`, 'i');
-      const ends = [...CODE_CHARS].filter(ch => /^[.,;:!?]$/.test(layouts.convert(ch, 'en', N())));
-      endRe = ends.length ? new RegExp(`(?<=\\p{L})[${ends.map(ch => (/[\\\]^-]/.test(ch) ? `\\${ch}` : ch)).join('')}]+$`, 'u') : null;
+      const ends = [...CODE_CHARS].filter(ch => layouts.variants().some(v => /^[.,;:!?]$/.test(layouts.convert(ch, 'en', N(), v))));
+      endRe = ends.length ? new RegExp(`(?:(?<=\\S)|^)[${ends.map(ch => (/[\\\]^-]/.test(ch) ? `\\${ch}` : ch)).join('')}]+$`, 'u') : null;
     }
     return skipRe.test(endRe ? tok.replace(endRe, '') : tok);
   } };
-  const PARAMS = { sure: 2.5, margin: 2.0, weakMargin: 1.0, accentDominance: 1.0, accentPick: 1.5, accentFix: 2.0, accentKnownMax: 4.5, englishZipf: 3.0, shortLen: 2, loneZipf: 5.5 };
+  const ODD = /[_[\]{}\\|^~`<>=]/;
+  const ODD_ALL = /[_[\]{}\\|^~`<>=]/g;
+  const TOKEN = /^[«"“„(¿¡]*[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*['’]?[»"”),.;:!?…]*$/u;
+  const PARAMS = { sure: 2.5, margin: 2.0, weakMargin: 1.0, accentDominance: 1.0, accentPick: 1.5, accentFix: 2.0, accentKnownMax: 4.5, englishZipf: 3.0, shortLen: 2, loneZipf: 5.5, ctxSure: 0.95, ctxPrior: 0.995, ctxSmooth: 20, ctxTemper: 0.7, ctxPriorPow: 1, ctxCaps: 5, ctxCapsSure: 0.99, ctxOne: 0.98, ctxFix: 0.9, ctxName: 0.5, digitWord: 7.0, toneSure: 0.98, toneMix: 5, toneForms: 12 };
   let strips = null;
   let index = null;
+  let ctxIndex = null;
+  const ctxGroups = new Map();
+  let tonesIndex = null;
 
   const on = () => pair.latinOnly();
   const words = s => s.match(WORD_RE) || [];
@@ -3456,6 +3462,105 @@ const latin = (() => {
       at = nl + 1;
     }
     return index;
+  }
+
+  function loadCtx() {
+    if (ctxIndex) return ctxIndex;
+    ctxIndex = new Map();
+    let text = '';
+    try {
+      text = store.text(`ctx_${N()}.txt`);
+    } catch {
+      return ctxIndex;
+    }
+    let at = 0;
+    while (at < text.length) {
+      let nl = text.indexOf('\n', at);
+      if (nl < 0) nl = text.length;
+      const tab = text.indexOf('\t', at);
+      if (tab > at && tab < nl) ctxIndex.set(text.slice(at, tab), text.slice(tab + 1, nl));
+      at = nl + 1;
+    }
+    return ctxIndex;
+  }
+
+  function ctxGroup(key) {
+    if (ctxGroups.has(key)) return ctxGroups.get(key);
+    const raw = loadCtx().get(key);
+    let group = null;
+    if (raw) {
+      const [members, totals, left, right, caps, limit] = raw.split('\t');
+      const rows = text => new Map((text ? text.split(' ') : []).map(item => {
+        const i = item.lastIndexOf(':');
+        return [item.slice(0, i), item.slice(i + 1).split(',').map(Number)];
+      }));
+      group = { members: members.split(' '), totals: totals.split(',').map(Number), left: rows(left), right: rows(right), caps: caps ? caps.split(',').map(Number) : null, limit: Number(limit) || 0 };
+    }
+    ctxGroups.set(key, group);
+    return group;
+  }
+
+  function neighbours(text, start, end) {
+    const STOP = /^[¿¡?!.,;:«»"()]$/;
+    const near = (gap, word, edge) => {
+      if (/\n/.test(gap)) return edge;
+      if (!word) return edge;
+      if (STOP.test(word)) return word;
+      return strip(word.toLowerCase(), tables()[0]);
+    };
+    const before = text.slice(Math.max(0, start - 60), start);
+    const lm = /([\p{L}\p{M}'’]+|[¿¡?!.,;:«»"()])?(\s*)$/u.exec(before);
+    const after = text.slice(end, end + 60);
+    const rm = /^(\s*)([\p{L}\p{M}'’]+|[¿¡?!.,;:«»"()])?/u.exec(after);
+    const cap = (gap, word) => !/\n/.test(gap) && !!word && /^\p{Lu}/u.test(word);
+    return [near(lm[2], lm[1], '^'), near(rm[1], rm[2], '$'), cap(lm[2], lm[1]), cap(rm[1], rm[2])];
+  }
+
+  function ctxChoice(lower, opts, text, start) {
+    const key = strip(opts[0][0], tables()[0]);
+    const group = ctxGroup(key);
+    if (!group || !group.members.includes(lower) && !opts.some(o => group.members.includes(o[0]))) return null;
+    const [l, r, lCap, rCap] = neighbours(text, start, start + lower.length);
+    const first = text[start];
+    const midCap = first !== first.toLowerCase() && l !== '^' && (/^[,;:]$/.test(l) || !/^[¿¡?!.«»"()]$/.test(l));
+    let members = group.members;
+    let prior = group.totals;
+    const at = members.indexOf(key);
+    if (!midCap && at >= 0 && first !== first.toLowerCase() && group.caps && group.caps[at] >= PARAMS.ctxName * group.totals[at]) return null;
+    if (midCap && PARAMS.ctxCaps >= 0) {
+      if (!group.caps || group.caps.reduce((a, b) => a + b, 0) < PARAMS.ctxCaps) return null;
+      if (group.caps.length > members.length) members = members.concat(key);
+      prior = group.caps.map(c => c + 0.5);
+    }
+    const total = group.totals.reduce((a, b) => a + b, 0);
+    const psum = prior.reduce((a, b) => a + b, 0);
+    const score = prior.map(t => PARAMS.ctxPriorPow * Math.log(t / psum));
+    let evidence = 0;
+    let sides = 0;
+    for (const [rows, tok, cap] of [[group.left, l, lCap], [group.right, r, rCap]]) {
+      const row = rows.get(tok) || (cap ? rows.get('<C>') : undefined);
+      if (!row) continue;
+      const seen = row.reduce((a, b) => a + b, 0);
+      evidence += seen;
+      sides++;
+      score.forEach((v, i) => {
+        const c = i < row.length ? row[i] : seen;
+        const t = i < row.length ? group.totals[i] : total;
+        score[i] += PARAMS.ctxTemper * Math.log((c + PARAMS.ctxSmooth * seen / total) / (t + PARAMS.ctxSmooth));
+      });
+    }
+    const top = Math.max(...score);
+    const exp = score.map(v => Math.exp(v - top));
+    const sum = exp.reduce((a, b) => a + b, 0);
+    const ranked = members.map((w, i) => [w, exp[i] / sum]).sort((a, b) => b[1] - a[1]);
+    const sure = midCap && PARAMS.ctxCaps >= 0 ? PARAMS.ctxCapsSure : sides > 1 ? PARAMS.ctxSure : sides ? PARAMS.ctxOne : PARAMS.ctxPrior;
+    return { best: ranked[0][0], p: ranked[0][1], ranked, evidence, sure: Math.max(group.limit, members.includes(lower) ? sure : Math.min(sure, PARAMS.ctxFix)) };
+  }
+
+  function bareText(text) {
+    const marks = tables()[0];
+    for (const ch of text.toLowerCase()) if (marks.has(ch)) return false;
+    return true;
   }
 
   function accentOptions(lower) {
@@ -3531,6 +3636,7 @@ const latin = (() => {
       const out = parts.slice();
       const stats = { 'en>ru': 0, 'ru>en': 0 };
       let gain = 0;
+      let extra = 0;
       if (mode !== 'auto') {
         const [from, to] = mode === 'en>ru' ? ['en', nat] : [nat, 'en'];
         parts.forEach((p, i) => {
@@ -3561,8 +3667,32 @@ const latin = (() => {
           return fit.length ? { i, here: inner ? 0 : here, good: fit[0], fit, len } : null;
         }).filter(Boolean);
         const sure = plans.filter(pl => pl.len >= 3 && pl.good.z >= PARAMS.sure && (pl.here <= 0 || pl.good.z - pl.here >= PARAMS.margin));
-        const wrong = sure.length > 0;
+        const symbol = parts.some((p, i) => {
+          if (!usable(p, i) || /\d/.test(p)) return false;
+          const c = layouts.convert(p, 'en', nat, v);
+          if (c === p) return false;
+          const ws = words(c);
+          if (!letters(p) && ODD.test(p) && /^[?!]$/.test(c) && new Set(text.match(ODD_ALL)).size === 1 && (i + 2 >= parts.length || /^\p{Lu}/u.test(parts[i + 2]))) return true;
+          if (letters(p) <= 2 && (letters(p) > 0 ? score(p, [nat, 'en']) <= 0 : ODD.test(p)) && ws.length === 1 && letters(c) > letters(p) && z(nat, ws[0]) >= PARAMS.loneZipf) return true;
+          return ODD.test(p) && !ODD.test(c) && TOKEN.test(c) && letters(p) > 0 && score(c, [nat]) > 0;
+        });
+        const moved = parts.map((p, i) => (usable(p, i) ? layouts.convert(p, 'en', nat, v) : p)).join('');
+        const shut = t => {
+          let d = 0;
+          for (const ch of t) {
+            if (ch === '(') d++;
+            else if (ch === ')' && --d < 0) return false;
+          }
+          return d === 0;
+        };
+        const marks = (/[\p{L}\d]\((?=$|[\s.,;:!?])/u.test(text) && !shut(text) && shut(moved))
+          || (/(?:^|\s)@\p{L}[^@\n]*[\p{L}.!?]@(?=$|[\s.,;:!?])/u.test(text) && !/@/.test(moved) && /"/.test(moved));
+        const wrong = sure.length > 0 || symbol || marks;
         const dirs = new Set(sure.map(pl => pl.good.dir));
+        if (symbol || marks) {
+          dirs.add('en>ru');
+          gain++;
+        }
         if (dirs.size === 1) for (const pl of plans) pl.good = pl.fit.find(o => dirs.has(o.dir)) || pl.good;
         const done = new Set();
         for (const pl of plans) {
@@ -3574,23 +3704,27 @@ const latin = (() => {
           done.add(pl.i);
           gain++;
         }
-        for (const d of new Set(sure.map(pl => pl.good.dir))) {
+        for (const d of dirs) {
           const [from, to] = d === 'en>ru' ? ['en', nat] : [nat, 'en'];
           parts.forEach((p, i) => {
-            if (done.has(i) || !usable(p, i) || /^\d+$/.test(p)) return;
+            if (done.has(i) || !usable(p, i)) return;
             const c = layouts.convert(p, from, to, v);
             if (c === p) return;
+            const digit = /^\d$/.test(p) && words(c).length === 1 && z(to, words(c)[0]) >= PARAMS.digitWord;
+            const mark = /^[^\p{Ll}\s]$/u.test(p) && /^[?!:;]$/.test(c) && (i + 2 >= parts.length || /^[\p{Lu}«"]/u.test(parts[i + 2]));
+            if (/^\d+$/.test(p) && !digit && !mark) return;
             const same = words(c).join(' ') === words(p).join(' ');
             const joined = !same && words(p).length > words(c).length && words(c).join('').replace(/['’]/g, '') === words(p).join('') && score(c, [to]) > 0;
             const lone = !same && !words(p).length && words(c).length === 1 && z(to, words(c)[0]) >= PARAMS.loneZipf;
-            if (!same && !joined && !lone) return;
+            if (!same && !joined && !lone && !digit && !mark) return;
             out[i] = c;
             done.add(i);
+            extra++;
           });
         }
       }
-      const res = { out: out.join(''), stats, variant: v, gain };
-      if (!best || res.gain > best.gain) best = res;
+      const res = { out: out.join(''), stats, variant: v, gain, extra };
+      if (!best || res.gain > best.gain || (res.gain === best.gain && res.extra > best.extra)) best = res;
     }
     const dir = best.stats['ru>en'] > best.stats['en>ru'] ? 'ru>en' : mode === 'ru>en' ? 'ru>en' : 'en>ru';
     return { out: best.out, changed: best.out !== text, dir, stats: best.stats, segs: [], variant: best.variant };
@@ -3627,28 +3761,42 @@ const latin = (() => {
     const changes = [];
     const picks = [];
     if (!tables().length || pair.get().restore === false) return { out: text, changes, picks };
+    if (pair.get().telex) return toneMarks(text);
     const nat = N();
+    const bare = bareText(text);
     WORD_RE.lastIndex = 0;
     let m;
     const re = new RegExp(WORD_RE.source, 'gu');
     while ((m = re.exec(text)) !== null) {
       const w = m[0];
-      if (w.length < 2 || (w.length > 1 && w === w.toUpperCase() && w !== w.toLowerCase())) continue;
       const lower = w.toLowerCase();
+      const single = w.length < 2;
+      if (single ? !(bare && ctxGroup(strip(lower, tables()[0]))) : w === w.toUpperCase() && w !== lower) continue;
+      const opts = accentOptions(lower).filter(o => adds(lower, o[0]));
+      if (!opts.length) continue;
+      const native = sentenceLang(text, m.index) === nat;
+      const ctx = bare && native ? ctxChoice(lower, opts, text, m.index) : null;
+      if (ctx && ctx.p >= ctx.sure) {
+        if (ctx.best !== lower && adds(lower, ctx.best)) changes.push({ from: w, to: shape(w, ctx.best), index: m.index, options: ctx.ranked.slice(1, 3).map(o => shape(w, o[0])).filter(o => o !== w), why: 'пропущены надстрочные знаки' });
+        continue;
+      }
+      if (single) continue;
       const zn = z(nat, lower);
       const ze = z('en', lower);
       if (ze >= PARAMS.englishZipf && ze >= zn) continue;
-      const opts = accentOptions(lower).filter(o => adds(lower, o[0]));
-      if (!opts.length) continue;
+      if (ctx) {
+        const order = new Map(ctx.ranked.map(([o], i) => [o, i]));
+        opts.sort((a, b) => (order.has(a[0]) ? order.get(a[0]) : 99) - (order.has(b[0]) ? order.get(b[0]) : 99));
+      }
       if (zn > 0 || valid(nat, lower)) {
         const diff = opts[0][1] - zn;
-        if (diff < PARAMS.accentPick || ze >= PARAMS.englishZipf || sentenceLang(text, m.index) !== nat) continue;
+        if (diff < PARAMS.accentPick || ze >= PARAMS.englishZipf || !native) continue;
         const one = opts.length === 1 || opts[0][1] - opts[1][1] >= PARAMS.accentDominance;
         if (one && zn <= PARAMS.accentKnownMax && diff >= PARAMS.accentFix && !valid(nat, lower)) changes.push({ from: w, to: shape(w, opts[0][0]), index: m.index, options: [], why: 'пропущены надстрочные знаки' });
         else picks.push({ from: w, index: m.index, options: opts.slice(0, 3).map(o => shape(w, o[0])), why: 'пропущены надстрочные знаки' });
         continue;
       }
-      if (sentenceLang(text, m.index) !== nat) continue;
+      if (!native) continue;
       const sole = opts.length === 1 || opts[0][1] - opts[1][1] >= PARAMS.accentDominance;
       if (sole && opts[0][1] > 0) changes.push({ from: w, to: shape(w, opts[0][0]), index: m.index, options: opts.slice(1, 3).map(o => shape(w, o[0])), why: 'пропущены надстрочные знаки' });
       else picks.push({ from: w, index: m.index, options: opts.slice(0, 3).map(o => shape(w, o[0])), why: 'пропущены надстрочные знаки' });
@@ -3668,10 +3816,142 @@ const latin = (() => {
     return { out, changes, picks };
   }
 
+  function loadTones() {
+    if (tonesIndex) return tonesIndex;
+    tonesIndex = { uni: new Map(), bi: new Map(), forms: new Map() };
+    let text = '';
+    try {
+      text = store.text(`tones_${N()}.txt`);
+    } catch {
+      return tonesIndex;
+    }
+    let at = 0;
+    while (at < text.length) {
+      let nl = text.indexOf('\n', at);
+      if (nl < 0) nl = text.length;
+      const tab = text.indexOf('\t', at);
+      if (tab > at && tab < nl) {
+        const key = text.slice(at, tab);
+        (key.includes(' ') ? tonesIndex.bi : tonesIndex.uni).set(key, text.slice(tab + 1, nl));
+      }
+      at = nl + 1;
+    }
+    return tonesIndex;
+  }
+
+  function toneForms(bare) {
+    const t = loadTones();
+    if (t.forms.has(bare)) return t.forms.get(bare);
+    const raw = t.uni.get(bare);
+    let got = { words: [bare], counts: [1] };
+    if (raw) {
+      const items = raw.split(' ').slice(0, PARAMS.toneForms).map(x => {
+        const i = x.lastIndexOf(':');
+        return [x.slice(0, i), Number(x.slice(i + 1))];
+      });
+      got = { words: items.map(x => x[0]), counts: items.map(x => x[1]) };
+    }
+    t.forms.set(bare, got);
+    return got;
+  }
+
+  function toneChain(text, toks) {
+    const t = loadTones();
+    const table = tables()[0];
+    const nodes = toks.map(m => {
+      const lower = m[0].toLowerCase();
+      const f = toneForms(strip(lower, table));
+      const sum = f.counts.reduce((a, b) => a + b, 0);
+      const k = f.words.length;
+      return { m, lower, words: f.words, phi: f.counts.map(c => (c + 0.5) / (sum + 0.5 * k)) };
+    });
+    const psi = [];
+    for (let i = 0; i + 1 < nodes.length; i++) {
+      const a = nodes[i];
+      const b = nodes[i + 1];
+      const raw = t.bi.get(`${strip(a.lower, table)} ${strip(b.lower, table)}`);
+      const pairs = new Map();
+      let total = 0;
+      if (raw) {
+        for (const x of raw.split(' ')) {
+          const j = x.lastIndexOf(':');
+          const c = Number(x.slice(j + 1));
+          pairs.set(x.slice(0, j), c);
+          total += c;
+        }
+      }
+      psi.push((k, l) => {
+        if (!total) return 1;
+        const indep = a.phi[k] * b.phi[l];
+        const c = pairs.get(k.toString(36) + l.toString(36)) || 0;
+        return (c + PARAMS.toneMix * indep) / ((total + PARAMS.toneMix) * indep);
+      });
+    }
+    const norm = v => {
+      const s = v.reduce((x, y) => x + y, 0) || 1;
+      return v.map(x => x / s);
+    };
+    const fwd = [norm(nodes[0].phi.slice())];
+    for (let i = 1; i < nodes.length; i++) {
+      fwd.push(norm(nodes[i].phi.map((p, l) => p * fwd[i - 1].reduce((acc, f, k) => acc + f * psi[i - 1](k, l), 0))));
+    }
+    const bwd = new Array(nodes.length);
+    bwd[nodes.length - 1] = nodes[nodes.length - 1].phi.map(() => 1);
+    for (let i = nodes.length - 2; i >= 0; i--) {
+      bwd[i] = norm(nodes[i].phi.map((_, k) => nodes[i + 1].phi.reduce((acc, p, l) => acc + psi[i](k, l) * p * bwd[i + 1][l], 0)));
+    }
+    return nodes.map((n, i) => {
+      const mar = norm(fwd[i].map((f, k) => f * bwd[i][k]));
+      const ranked = n.words.map((w, k) => [w, mar[k]]).sort((x, y) => y[1] - x[1]);
+      return { m: n.m, lower: n.lower, ranked };
+    });
+  }
+
+  function toneMarks(text) {
+    const changes = [];
+    const picks = [];
+    if (!bareText(text) || !loadTones().uni.size) return { out: text, changes, picks };
+    const re = /\p{L}+/gu;
+    let chain = [];
+    let last = -1;
+    const flush = () => {
+      if (!chain.length) return;
+      for (const r of toneChain(text, chain)) {
+        const [best, p] = r.ranked[0];
+        if (best === r.lower || sentenceLang(text, r.m.index) !== N()) continue;
+        if (p >= PARAMS.toneSure) changes.push({ from: r.m[0], to: shape(r.m[0], best), index: r.m.index, options: r.ranked.slice(1, 3).filter(o => o[1] >= 0.05).map(o => shape(r.m[0], o[0])), why: 'пропущены надстрочные знаки' });
+      }
+      chain = [];
+    };
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      if (last >= 0 && !/^[ \t]+$/.test(text.slice(last, m.index))) flush();
+      chain.push(m);
+      last = m.index + m[0].length;
+    }
+    flush();
+    let out = '';
+    let at = 0;
+    for (const c of changes) {
+      out += text.slice(at, c.index) + c.to;
+      at = c.index + c.from.length;
+    }
+    out += text.slice(at);
+    let shift = 0;
+    for (const c of changes) {
+      c.index += shift;
+      shift += c.to.length - c.from.length;
+    }
+    return { out, changes, picks };
+  }
+
   function reset() {
     strips = null;
     index = null;
     skipRe = null;
+    ctxIndex = null;
+    ctxGroups.clear();
+    tonesIndex = null;
   }
 
   return { on, convert, accents, stripped, telex, known, sentenceLang, reset, PARAMS };
@@ -6831,5 +7111,5 @@ if (require.main === module) {
     process.exit(1);
   });
 } else {
-  module.exports = { store, layouts, lang, speller, smart, marks, spacing, grammar, commas, clipboard, viewFor, editPairs, pairs, pair, i18n, packsView, VERSION };
+  module.exports = { store, layouts, lang, speller, smart, latin, marks, spacing, grammar, commas, clipboard, viewFor, editPairs, pairs, pair, i18n, packsView, VERSION };
 }

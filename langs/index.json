@@ -6,8 +6,8 @@
    "size": 5443246
   },
   "az": {
-   "version": "a6e6f106a7ce1362",
-   "size": 12196919
+   "version": "cd38770d85713791",
+   "size": 12442754
   },
   "ba": {
    "version": "6194e34aaff95cf2",
@@ -26,56 +26,56 @@
    "size": 6889636
   },
   "cs": {
-   "version": "cbae980563c58b8d",
-   "size": 18183186
+   "version": "1e5c8657b6d6fc52",
+   "size": 20880129
   },
   "cv": {
    "version": "5d6d1b1365544546",
    "size": 2514577
   },
   "de": {
-   "version": "37870cde37644efe",
-   "size": 14281043
+   "version": "23332f016fa89ced",
+   "size": 15442158
   },
   "el": {
    "version": "693a4b81d90fb161",
    "size": 11359511
   },
   "es": {
-   "version": "11af4984dee81d86",
-   "size": 4371225
+   "version": "a36e67b66791ca16",
+   "size": 5103196
   },
   "et": {
-   "version": "15832c9bbf285df3",
-   "size": 11607159
+   "version": "77b18925eb608772",
+   "size": 13044278
   },
   "fa": {
    "version": "e7e69129a8f5995a",
    "size": 8251524
   },
   "fr": {
-   "version": "c6d3ca7db0f4faff",
-   "size": 3755615
+   "version": "7b9a4ab878b91771",
+   "size": 5082680
   },
   "he": {
    "version": "1a914cd3faa13665",
    "size": 5562419
   },
   "hr": {
-   "version": "b4f51a3721afa02b",
-   "size": 6305406
+   "version": "02b7df22cacca8db",
+   "size": 6682038
   },
   "hu": {
-   "version": "9556bb49e1a0790c",
-   "size": 53915201
+   "version": "49bd33ff14a8cb78",
+   "size": 55540062
   },
   "hy": {
    "version": "1b0aec5bcd0d5220",
    "size": 5419036
   },
   "it": {
-   "version": "b331233d9deadc68",
-   "size": 3105638
+   "version": "c2aaad38c964a88b",
+   "size": 3326293
   },
   "ka": {
    "version": "525f7c70f2d3604d",
@@ -98,12 +98,12 @@
    "size": 1145721
   },
   "lt": {
-   "version": "361510426525bb0e",
-   "size": 8334134
+   "version": "98f8b50a5ea5ded5",
+   "size": 11747264
   },
   "lv": {
-   "version": "a91242a05156a4f7",
-   "size": 4457593
+   "version": "4b51e7180f75ed4f",
+   "size": 8088410
   },
   "mk": {
    "version": "2ba4d4a61c3b49a6",
@@ -118,32 +118,32 @@
    "size": 17044590
   },
   "pl": {
-   "version": "9fae545024828398",
-   "size": 14162293
+   "version": "5226f3f11e041429",
+   "size": 16212322
   },
   "ps": {
    "version": "781c393a66000ae4",
    "size": 3373980
   },
   "pt": {
-   "version": "595dc6c41da65f8d",
-   "size": 3585129
+   "version": "8d97cc03d2541497",
+   "size": 4008493
   },
   "ro": {
-   "version": "65fe82704979a94b",
-   "size": 4563194
+   "version": "e8e2e75244eeb915",
+   "size": 6039634
   },
   "ru": {
    "version": "dafbe05c0fdcb2dd",
    "size": 55271693
   },
   "sk": {
-   "version": "2e329b3d1bf5063f",
-   "size": 9100278
+   "version": "6c2d69bb5a2f21bb",
+   "size": 9937290
   },
   "sl": {
-   "version": "64e3f7b439302b9e",
-   "size": 4922283
+   "version": "08448c4177871a4b",
+   "size": 5106850
   },
   "sr": {
    "version": "cb9aa4bee8e13cd0",
@@ -158,8 +158,8 @@
    "size": 1667987
   },
   "tr": {
-   "version": "4f025fe89f388dc0",
-   "size": 20610579
+   "version": "b27ba9c7ad241d78",
+   "size": 21218654
   },
   "tt": {
    "version": "9dc59a1a2d188b0f",
@@ -182,8 +182,8 @@
    "size": 5843917
   },
   "vi": {
-   "version": "03e7b2d726d73ad3",
-   "size": 477190
+   "version": "473a961c620c0c4d",
+   "size": 5824418
   }
  }
 }

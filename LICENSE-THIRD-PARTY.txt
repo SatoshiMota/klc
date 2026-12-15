@@ -101,11 +101,30 @@ valid_<code>/*.txt (all word forms): words that a Hunspell dictionary accepts, f
   km, my, lo, th: no list (spelling is not checked).
 strip_<code>.txt (words written without accents and their usual accented forms): made from the frequency and word-form lists of the
   same language, under the same terms.
+ctx_<code>.txt (es fr de pt it pl cs sk ro hu hr sl lt lv et tr az; words that differ only in accents, with how often each form
+  comes after and before its neighbouring words; numbers only, no text): counted by tests/tools/build_ctx.py over News Crawl 2024
+  and 2025 (data.statmt.org/news-crawl, WMT; the articles stay the property of their publishers, only counts are kept), the
+  monolingual OpenSubtitles v2018 text of OPUS (opus.nlpl.eu; P. Lison and J. Tiedemann, LREC 2016; opensubtitles.org) and, for
+  sk, sl and az, the Leipzig Corpora Collection (wortschatz.uni-leipzig.de, slk_newscrawl_2016, slv_newscrawl_2016,
+  aze_newscrawl_2013, aze_wikipedia_2021; CC BY-NC). The words of a group are checked by the Hunspell dictionary of the language
+  (list above). valid_<code> of these languages (except az) also got the words of the same corpora seen at least twice that the
+  Hunspell dictionary accepts (tests/tools/add_valid.py), under the terms of that dictionary.
+tones_vi.txt (Vietnamese syllables without tone marks, their marked forms and counts of pairs of neighbouring syllables): counted
+  by tests/tools/build_vi.py over the Leipzig Corpora Collection (vie_news_2022, vie_wikipedia_2021, vie_mixed_2014,
+  vie-vn_web_2015; CC BY-NC) and the Vietnamese OpenSubtitles v2018 text of OPUS. Numbers only.
+typos_<code>.tsv (es it pt de fr; common misspellings and their corrections): the lists of common misspellings of the Spanish,
+  Italian and Portuguese Wikipedias (Wikipedia:Lista de errores ortográficos comunes/Máquinas, Utente:Senpai/Lista degli errori
+  comuni/Formato macchina, Wikipédia:Lista de erros comuns/Máquinas), the same lists as packaged in the typos-*.txt files of the
+  Android SDK tools (also es, it, pt and de: Wikipedia:Liste von Tippfehlern/Für Maschinen) and the regular expressions of the
+  French Wikipedia list (Wikipédia:Liste de fautes d'orthographe courantes) applied to the words of the corpora above
+  (tests/tools/fr_suggestions.py); CC BY-SA 3.0/4.0. Only pairs where the misspelling is not in the Hunspell dictionary and the
+  correction is were kept (tests/tools/wiki_typos.py). Distributed under CC BY-SA.
 rude_<code>.txt (swear words that KLC never offers as a fix): ar, fa, th, de, fr, es, pt, it, pl, cs, hu, tr from the LDNOOBW lists
   (github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words, CC BY 4.0); the others by word roots, picked from the
   same dictionaries.
-For evaluation only (not distributed): the test parts of Universal Dependencies (github.com/UniversalDependencies; each corpus under its
-  own CC BY-SA or CC BY-NC-SA license) and sentences from the Wikipedia dumps above that were held out of the counts: tests/langs/eval.js.
+For evaluation only (not distributed): the test and dev parts of Universal Dependencies (github.com/UniversalDependencies; each corpus
+  under its own CC BY-SA or CC BY-NC-SA license), sentences from the Wikipedia dumps above that were held out of the counts, and
+  Tatoeba sentences (tatoeba.org, CC BY 2.0 FR) for the 17 accented Latin-script languages and Vietnamese: tests/langs/eval.js, all.js.
 
 Programs inside the Windows and macOS versions (the Linux packages use the node and Qt of the system, nothing is bundled):
 - Qt (The Qt Company Ltd. and other contributors): libraries, plugins and QML modules under the LGPL-3.0, the qml program that shows

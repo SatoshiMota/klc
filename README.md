@@ -153,9 +153,9 @@ The layout language is the one you type in besides English. It follows the inter
 | Thai, Khmer, Lao, Burmese | yes | no | |
 | German, French, Spanish, Portuguese, Italian | yes (QWERTZ, AZERTY and national layouts) | fixed | missing accents (Grusse → Grüße) |
 | Polish, Czech, Slovak, Hungarian, Romanian, Croatian, Slovenian, Lithuanian, Latvian, Estonian, Turkish, Azerbaijani | yes | fixed | missing accents and special letters |
-| Vietnamese | yes | highlighted | Telex typed without a Vietnamese keyboard (Vieejt → Việt) |
+| Vietnamese | yes | highlighted | Telex typed without a Vietnamese keyboard (Vieejt → Việt), text typed with no tone marks at all (Toi khong biet → Tôi không biết) |
 
-Where typos are only highlighted, a wrong fix is too likely, and a wrong fix is worse than none. For the same reason, outside Russian and Ukrainian KLC highlights a change that touches only the last letters of a word instead of making it: that is more often another form of the same word than a typo. A missing accent is restored on its own only when one spelling is far more common than the others; otherwise the word is highlighted with the choices.
+Where typos are only highlighted, a wrong fix is too likely, and a wrong fix is worse than none. For the same reason, outside Russian and Ukrainian KLC highlights a change that touches only the last letters of a word instead of making it: that is more often another form of the same word than a typo. A missing accent is restored on its own only when one spelling is far more common than the others or, in text typed with no accents at all, when the neighbouring words point to one spelling (esta casa, está en casa); otherwise the word is highlighted with the choices.
 
 ## Privacy
 
