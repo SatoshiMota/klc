@@ -108,6 +108,7 @@
   "row_original": "Orijinal",
   "row_original_picks": "Orijinal: şüpheli sözcükler sarıyla işaretli",
   "row_plus": "{label} + {list}",
+  "row_translit": "Latin harflerinden → {lang}",
   "row_with_caps": "CapsLock ile",
   "settings_done": "Tamam",
   "settings_hint": "Denemek için bir stilin üzerine gelin, tıklamak seçer. Boyut: {keys}.",

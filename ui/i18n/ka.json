@@ -108,6 +108,7 @@
   "row_original": "ორიგინალი",
   "row_original_picks": "ორიგინალი: საეჭვო სიტყვები ყვითლად არის მონიშნული",
   "row_plus": "{label} + {list}",
+  "row_translit": "ლათინურიდან → {lang}",
   "row_with_caps": "CapsLock-ით",
   "settings_done": "მზადაა",
   "settings_hint": "მიიტანეთ კურსორი სტილზე მოსასინჯად, დაწკაპუნება ირჩევს. ზომა: {keys}.",

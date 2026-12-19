@@ -4,60 +4,51 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const S = 1.5;
-const W = 1440;
-const H = 1200;
-const BAND = 240;
-const THEMES = ['graphite', 'latte', 'dawn', 'notebook', 'marshmallow', 'brutal', 'retro', 'neon'];
+const W = 1120;
+const H = 700;
+const LOW = 150;
+const STYLES = ['light', 'graphite', 'latte', 'nord', 'tokyo', 'rosepine', 'notebook', 'brutal', 'neon'];
 
-const SCENES = {
+const KEYS = {
+  copy: [['Windows', ['Ctrl', 'C']], ['Linux', ['Ctrl', 'C']], ['macOS', ['⌘', 'C']]],
+  open: [['Windows', ['Win', 'C']], ['Linux', ['Super', 'C']], ['macOS', ['⌃', '⌥', 'C']]],
+  paste: [['Windows', ['Ctrl', 'V']], ['Linux', ['Ctrl', 'V']], ['macOS', ['⌘', 'V']]],
+};
+
+const CHATS = [
+  {
+    langs: 'ru-en',
+    name: 'Аня',
+    avatar: '#e0703a',
+    before: [{ me: false, text: 'Мы с ребятами собираемся у меня в субботу' }, { me: true, text: 'Круто! Во сколько?' }, { me: false, text: 'В семь. Ты придёшь?' }],
+    typed: 'Lf? jxtym [jxe! <ele d ctvm? pf[dfxe njhn',
+  },
+  {
+    langs: 'de-en',
+    name: 'Lena',
+    avatar: '#3f9a6b',
+    before: [{ me: false, text: 'Hast du mein Paket bekommen?' }, { me: true, text: 'Ja, heute Morgen!' }, { me: false, text: 'Liebe Grüße aus Berlin!' }],
+    typed: 'Vielen Dank f[r die Gr[-e! Bis n\'chste Woche',
+  },
+];
+
+const OPTIONS = {
   en: {
     langs: 'de-en',
-    ui: 'en',
-    title: 'Message',
-    text: 'hallo yusammen! gestern habe ich den Bericht endlcih fertig gemacht und an meinen Chef geschcikt. er meinte, dass alles gut ausieht, aber wir m[ssen noch ein paar Grafiken hinyuf[gen und die Yahlen im Abschnitt [ber das Budget pr[fen. k;nnen wir mrogen nach dem Mittagessen telefonierne_',
-    look: 'aussieht',
-    capitals: ['hallo', 'gestern'],
-    say: {
-      copy: 'Copy the text',
-      open: 'Open KLC',
-      fixed: 'German typed on an English keyboard: layout and typos fixed',
-      look: 'Click a marked word to see the other options',
-      caps: 'Capital letters: one at a time or all at once',
-      settings: 'Settings: languages, size and 18 styles',
-      styles: 'Point at a style to try it',
-      enter: 'Copy the fix',
-      paste: 'Paste it',
-      end: 'Wrong layout, typos and accents fixed in 46 languages',
-    },
+    text: 'hallo zusammen! ich habe deinen Brief gelsen, er ist wirklich sch;n. k;nnen wir mrogen telefonieren_',
+    look: 'gelsen',
+    choose: 'gelesen',
+    capital: 'hallo',
+    say: { look: 'Yellow means KLC is not sure. Click to choose', caps: 'Capital letters: one at a time or all at once', done: 'Enter copies the result' },
   },
   ru: {
     langs: 'ru-en',
-    ui: 'ru',
-    title: 'Сообщение',
-    text: 'ghbdtn! dxthf yfrjyw pfrjyxbk jnxtn gj ghjtrne b jngfhdbk tuj yfxfkmyrbe/ jy crfpfk xnj dct dsuzlbn [jhjij yj ye;yj lj,fdbnm gfhe uhafbrjd b ghjdhtbnm wbahs d hfpltkt ghj ,.l;tn/ lfdfq cjpdjybvcz pfdnhf gjckt j,tlf b j,celbv xnj tot vj;yj ekexibnm/',
-    look: 'начальнику',
-    comma: true,
-    capitals: ['привет', 'вчера'],
-    say: {
-      copy: 'Скопируй текст',
-      open: 'Открой KLC',
-      fixed: 'Раскладка и опечатки исправлены, запятые расставлены',
-      look: 'Нажми на отмеченное слово, чтобы увидеть варианты',
-      comma: 'Запятую можно оставить или убрать',
-      caps: 'Заглавные буквы: по одной или все сразу',
-      settings: 'Настройки: языки, размер и 18 стилей',
-      styles: 'Наведи на стиль, чтобы примерить его',
-      enter: 'Скопируй исправленный текст',
-      paste: 'Вставь',
-      end: 'Раскладка, опечатки и буквы с диакритикой на 46 языках',
-    },
+    text: 'ghbdtn! dxthf z jltk rehnre b gjitk uekznm c cj,frjq/ yf ekbwt ,skj [jkjlyj? yj rhfcbdj',
+    look: 'надел',
+    choose: 'надел',
+    capital: 'привет',
+    say: { look: 'Нажми на исправленное слово: KLC объяснит правку', caps: 'Заглавные буквы: по одной или все сразу', done: 'Enter копирует результат' },
   },
-};
-
-const KEYS = {
-  copy: [['Windows', ['Ctrl', 'C']], ['Linux', ['Ctrl', 'C']], ['macOS', ['⌘ Cmd', 'C']]],
-  open: [['Windows', ['Win', 'C']], ['Linux', ['Super', 'C']], ['macOS', ['⌃ Control', '⌥ Option', 'C']]],
-  paste: [['Windows', ['Ctrl', 'V']], ['Linux', ['Ctrl', 'V']], ['macOS', ['⌘ Cmd', 'V']]],
 };
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -75,14 +66,15 @@ function freeDisplay() {
   throw new Error('no free X display number');
 }
 
-async function record(ctx, qml, code) {
-  const scene = SCENES[code];
-  const say = scene.say;
+async function session(ctx, qml, name, body) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'klc-video-'));
   const n = freeDisplay();
   const home = path.join(work, 'home');
   const env = { PATH: process.env.PATH, LANG: 'C.UTF-8', HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share'), XDG_CACHE_HOME: path.join(home, '.cache'), XDG_CONFIG_HOME: path.join(home, '.config'), XDG_RUNTIME_DIR: path.join(work, 'run'), DISPLAY: `:${n}`, QT_SCALE_FACTOR: String(S), XCURSOR_THEME: 'Adwaita', XCURSOR_SIZE: '36' };
   fs.mkdirSync(env.XDG_RUNTIME_DIR, { recursive: true, mode: 0o700 });
+  const data = path.join(home, '.local', 'share', 'klc');
+  fs.mkdirSync(data, { recursive: true });
+  fs.writeFileSync(path.join(data, 'update.json'), JSON.stringify({ off: true }));
   const procs = [];
   const start = (cmd, args, extra = {}) => {
     const p = spawn(cmd, args, { env: { ...env, ...extra.env }, stdio: extra.stdio || 'ignore' });
@@ -90,24 +82,23 @@ async function record(ctx, qml, code) {
     return p;
   };
   const x = (...args) => spawnSync('xdotool', args, { env, encoding: 'utf8' }).stdout || '';
-  const data = path.join(home, '.local', 'share', 'klc');
-  fs.mkdirSync(data, { recursive: true });
-  fs.writeFileSync(path.join(data, 'ui.json'), JSON.stringify({ langs: scene.langs, uiLang: scene.ui, scale: 1.25 }));
-  fs.writeFileSync(path.join(data, 'update.json'), JSON.stringify({ off: true }));
-  const debug = path.join(work, 'qml.log');
   const stateFile = path.join(work, 'state.json');
-  const logo = path.join(work, 'klc.png');
-  spawnSync('rsvg-convert', ['-w', '320', '-h', '320', '-o', logo, path.join(ctx.root, 'ui', 'klc.svg')], { stdio: 'ignore' });
-  let state = { logo: fs.existsSync(logo) ? `file://${logo}` : '', text: scene.text, title: scene.title, selected: false, caption: '', keys: [], platforms: [], shadow: null, end: false, endTitle: say.end };
+  let state = { chat: false, messages: [], input: '', typing: 0, selected: false, keys: [], platforms: [], caption: '', shadow: null, dim: false, low: 0, cursor: false };
   const set = patch => {
     state = { ...state, ...patch };
     fs.writeFileSync(`${stateFile}.tmp`, JSON.stringify(state));
     fs.renameSync(`${stateFile}.tmp`, stateFile);
   };
-  const caption = (text, extra = {}) => set({ caption: text, keys: [], platforms: [], ...extra });
-  const raw = path.join(work, 'raw.mkv');
-  const webp = path.join(ctx.out, 'media', `klc-demo-${code}.webp`);
-  let mouse = [W * S / 2, (H - 60) * S];
+  const waitFor = async (test, ms, what) => {
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+      const v = test();
+      if (v) return v;
+      await sleep(50);
+    }
+    throw new Error(`${what} did not happen`);
+  };
+  let mouse = [Math.round(W * S * 0.97), Math.round(H * S * 0.6)];
   const glide = async (tx, ty, ms = 450) => {
     const steps = Math.max(10, Math.round(ms / 16));
     const [fx, fy] = mouse;
@@ -119,7 +110,7 @@ async function record(ctx, qml, code) {
     }
     mouse = [tx, ty];
   };
-  const klcWindow = () => x('search', '--name', '^KLC [0-9]').trim().split('\n').filter(Boolean).pop() || '';
+  const app = { scale: 1.2 };
   const geometry = id => {
     const out = x('getwindowgeometry', id);
     const pos = /Position: (-?\d+),(-?\d+)/.exec(out);
@@ -129,7 +120,7 @@ async function record(ctx, qml, code) {
   const layout = () => {
     let text = '';
     try {
-      text = fs.readFileSync(debug, 'utf8');
+      text = fs.readFileSync(app.debug, 'utf8');
     } catch {}
     const lines = text.split('\n').filter(l => l.includes('KLC-VIDEO {') && l.trim().endsWith('}'));
     if (!lines.length) return null;
@@ -140,31 +131,17 @@ async function record(ctx, qml, code) {
       return null;
     }
   };
-  const waitFor = async (test, ms, what) => {
-    const until = Date.now() + ms;
-    while (Date.now() < until) {
-      const v = test();
-      if (v) return v;
-      await sleep(100);
-    }
-    throw new Error(`${what} did not happen`);
-  };
-  let id = '';
-  let hide = false;
   const toScreen = (r, fx = 0.5, fy = 0.5) => {
-    const g = geometry(id);
-    return [Math.round(g[0] + (r[0] + r[2] * fx) * S), Math.round(g[1] + (r[1] + r[3] * fy) * S)];
+    const g = geometry(app.id);
+    const k = S * app.scale;
+    return [Math.round(g[0] + (r[0] + r[2] * fx) * k), Math.round(g[1] + (r[1] + r[3] * fy) * k)];
   };
-  const rect = name => {
-    const m = layout();
-    return m && m[name] ? m[name] : null;
-  };
-  const item = async name => {
+  const item = async key => {
     const map = await waitFor(() => {
       const m = layout();
-      return m && m[name] ? m : null;
-    }, 8000, `${name} on screen`);
-    return toScreen(map[name]);
+      return m && m[key] ? m : null;
+    }, 8000, `${key} on screen`);
+    return toScreen(map[key]);
   };
   const mark = async word => {
     const hit = await waitFor(() => {
@@ -173,32 +150,79 @@ async function record(ctx, qml, code) {
     }, 8000, `the marked word «${word}»`);
     return toScreen(hit);
   };
-  const place = () => {
-    const g = geometry(id);
-    if (!g) return;
-    hide = false;
-    set({ shadow: [g[0] / S, g[1] / S, g[2] / S, g[3] / S] });
-  };
   const click = async (px, py, ms = 500) => {
     await glide(px, py, ms);
-    await sleep(220);
+    await sleep(160);
     x('click', '1');
   };
   const pick = async (word, option, pause = 900) => {
     const [mx, my] = await mark(word);
-    await click(mx, my, 520);
+    await click(mx, my, 560);
     await sleep(pause);
-    const [ox, oy] = await item(`opt:${option}`);
+    let key = `opt:${option}`;
+    if (typeof option === 'string' && option !== 'all' && option !== 'cap') {
+      const map = await waitFor(() => {
+        const m = layout();
+        return m && m.alts && m.alts.includes(option) ? m : null;
+      }, 8000, `the option «${option}»`);
+      key = `opt:${map.alts.indexOf(option)}`;
+    }
+    const [ox, oy] = await item(key);
     await glide(ox, oy, 380);
-    await sleep(500);
+    await sleep(420);
     x('click', '1');
-    await sleep(900);
+    await sleep(650);
   };
-  let recorder = null;
   let track = null;
-  let app = null;
+  const shadow = () => {
+    const g = app.id && geometry(app.id);
+    const box = g && [g[0] / S, g[1] / S, g[2] / S, g[3] / S];
+    if (box && JSON.stringify(box) !== JSON.stringify(state.shadow)) set({ shadow: box });
+  };
+  const open = async (langs, text, ui, extra = {}) => {
+    app.scale = extra.scale || 1.2;
+    fs.writeFileSync(path.join(data, 'ui.json'), JSON.stringify({ langs, uiLang: ui, scale: 1.25, width: extra.width || 760, theme: extra.theme || 'light' }));
+    const clip = spawn('xclip', ['-selection', 'clipboard'], { env, stdio: ['pipe', 'ignore', 'ignore'] });
+    clip.stdin.end(text);
+    await new Promise(r => clip.on('exit', r));
+    app.debug = path.join(work, `qml-${Date.now()}.log`);
+    const band = Math.round(((extra.low === undefined ? LOW : extra.low) * S) / (S * app.scale));
+    app.proc = start(process.execPath, [path.join(ctx.root, 'klc.js')], { env: { KLC_NO_SETUP: '1', KLC_VIDEO: String(Math.max(1, band)), KLC_DEBUG: app.debug, QT_SCALE_FACTOR: String(S * app.scale) } });
+    app.id = await waitFor(() => x('search', '--onlyvisible', '--name', '^KLC [0-9]').trim().split('\n').filter(Boolean).pop() || '', 30000, 'the KLC window');
+    await waitFor(() => (layout() || {}).copy, 30000, 'the fixed text');
+    await sleep(120);
+    shadow();
+    track = setInterval(shadow, 50);
+  };
+  const close = async (key, after = {}) => {
+    const id = app.id;
+    x('key', key);
+    await waitFor(() => !x('search', '--onlyvisible', '--name', '^KLC [0-9]').split('\n').includes(id), 15000, 'the window closing');
+    clearInterval(track);
+    app.id = '';
+    set({ shadow: null, ...after });
+    await waitFor(() => app.proc.exitCode !== null, 15000, 'KLC exiting');
+  };
+  const warm = langs => {
+    const r = spawnSync(process.execPath, ['-e', "require(process.argv[1]).viewFor('x')", path.join(ctx.root, 'klc.js')], { env: { ...env, KLC_LANGS: langs }, stdio: 'ignore' });
+    if (r.status !== 0) throw new Error(`could not load ${langs}`);
+  };
+  const raw = path.join(work, 'raw.mkv');
+  let recorder = null;
+  const record = async () => {
+    recorder = start('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '1', '-framerate', '30', '-video_size', `${W * S}x${H * S}`, '-i', `:${n}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', raw], { stdio: ['pipe', 'ignore', 'inherit'] });
+    await sleep(600);
+  };
+  const stop = async () => {
+    recorder.stdin.end('q');
+    await new Promise(r => recorder.on('exit', r));
+    recorder = null;
+  };
+  const grab = file => spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${W * S}x${H * S}`, '-i', `:${n}`, '-frames:v', '1', file], { stdio: 'ignore' });
+  const pasted = () => spawnSync('xclip', ['-o', '-selection', 'clipboard'], { env, encoding: 'utf8' }).stdout || '';
+  const where = () => (app.id ? geometry(app.id) : null);
   try {
-    console.log(`${code}: recording on a virtual screen :${n}`);
+    console.log(`  ${name}`);
     start('Xvfb', [`:${n}`, '-screen', '0', `${W * S}x${H * S}x24`, '-nolisten', 'tcp']);
     await waitFor(() => spawnSync('xdotool', ['getdisplaygeometry'], { env }).status === 0, 10000, 'Xvfb start');
     set({});
@@ -213,117 +237,13 @@ async function record(ctx, qml, code) {
       await sleep(1000);
     }
     spawnSync('xsetroot', ['-cursor_name', 'left_ptr'], { env, stdio: 'ignore' });
-    await sleep(1500);
     x('mousemove', String(mouse[0]), String(mouse[1]));
-    recorder = start('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '1', '-framerate', '30', '-video_size', `${W * S}x${H * S}`, '-i', `:${n}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', raw], { stdio: ['pipe', 'ignore', 'inherit'] });
-    await sleep(1500);
-    caption(say.copy, { selected: true, platforms: KEYS.copy });
-    const clip = spawn('xclip', ['-selection', 'clipboard'], { env, stdio: ['pipe', 'ignore', 'ignore'] });
-    clip.stdin.end(scene.text);
-    await sleep(3800);
-    caption(say.open, { platforms: KEYS.open });
-    await sleep(2200);
-    app = start(process.execPath, [path.join(ctx.root, 'klc.js')], { env: { KLC_NO_SETUP: '1', KLC_VIDEO: String(BAND), KLC_DEBUG: debug } });
-    id = await waitFor(klcWindow, 30000, 'the KLC window');
-    place();
-    await waitFor(() => (layout() || {}).copy, 30000, 'the fixed text');
-    place();
-    track = setInterval(() => {
-      const g = geometry(id);
-      const box = g && [g[0] / S, g[1] / S, g[2] / S, g[3] / S];
-      if (box && !hide && JSON.stringify(box) !== JSON.stringify(state.shadow)) set({ shadow: box });
-    }, 80);
-    await sleep(1800);
-    set({ selected: false });
-    caption(say.fixed);
-    await sleep(4500);
-    caption(say.look);
-    await sleep(1200);
-    await pick(scene.look, 0, 2600);
-    if (scene.comma) {
-      caption(say.comma);
-      await sleep(1200);
-      await pick(',', 0, 2200);
-    }
-    caption(say.caps);
-    await sleep(1200);
-    await pick(scene.capitals[0], 1, 1300);
-    await pick(scene.capitals[1], 'all', 2200);
-    await sleep(1600);
-    caption(say.settings);
-    await sleep(1500);
-    let [sx, sy] = await item('settings');
-    await glide(sx, sy, 700);
-    await sleep(300);
-    hide = true;
-    set({ shadow: null });
-    x('click', '1');
-    await waitFor(() => (layout() || {})['theme:neon'], 8000, 'the settings panel');
-    await sleep(500);
-    place();
-    await sleep(900);
-    caption(say.styles);
-    await sleep(1200);
-    for (const key of THEMES) {
-      await item(`theme:${key}`);
-      const view = rect('gallery');
-      const shown = r => r && view && r[1] >= view[1] && r[1] + r[3] <= view[1] + view[3];
-      let tile = rect(`theme:${key}`);
-      if (view && !shown(tile)) {
-        const [vx, vy] = toScreen(view);
-        await glide(vx, vy, 260);
-        for (let i = 0; i < 30 && !shown(tile); i++) {
-          x('click', tile[1] < view[1] ? '4' : '5');
-          await sleep(160);
-          tile = rect(`theme:${key}`) || tile;
-        }
-        await sleep(300);
-        tile = rect(`theme:${key}`) || tile;
-      }
-      if (!shown(tile)) continue;
-      const [tx, ty] = toScreen(tile);
-      await glide(tx, ty, 420);
-      await sleep(1500);
-    }
-    [sx, sy] = await item('done');
-    await glide(sx, sy, 600);
-    await sleep(300);
-    hide = true;
-    set({ shadow: null });
-    x('click', '1');
-    await sleep(900);
-    place();
-    const [cx, cy] = await item('copy');
-    await glide(cx - 220, cy - 60, 600);
-    caption(say.enter, { keys: ['Enter'] });
-    await sleep(2500);
-    x('key', 'Return');
-    await waitFor(() => app.exitCode !== null, 15000, 'the window closing');
-    clearInterval(track);
-    caption('', { shadow: null });
-    await sleep(600);
-    const fixed = spawnSync('xclip', ['-o', '-selection', 'clipboard'], { env, encoding: 'utf8' }).stdout || '';
-    if (!fixed || fixed === scene.text) throw new Error('KLC did not copy the fix');
-    await glide(Math.round(W * S * 0.93), Math.round((H - 60) * S), 500);
-    caption(say.paste, { platforms: KEYS.paste });
-    await sleep(1600);
-    set({ text: fixed });
-    await sleep(4000);
-    caption('', { end: true });
-    await sleep(4500);
-    recorder.stdin.end('q');
-    await new Promise(r => recorder.on('exit', r));
-    recorder = null;
-    const enc = (args, what) => {
-      const r = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', raw, ...args], { stdio: 'inherit' });
-      if (r.status !== 0) throw new Error(`ffmpeg could not make ${what}`);
-    };
-    enc(['-vf', 'fps=15,scale=1200:-2:flags=lanczos', '-c:v', 'libwebp_anim', '-lossless', '0', '-quality', '82', '-compression_level', '4', '-loop', '0', '-an', webp], path.basename(webp));
-    return [webp];
+    await sleep(1000);
+    return await body({ set, sleep, glide, click, pick, mark, item, open, close, warm, record, stop, grab, pasted, where, raw, work, get state() { return state; } });
   } catch (err) {
-    const shot = path.join(ctx.out, `video-${code}-failed.png`);
-    spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-video_size', `${W * S}x${H * S}`, '-i', `:${n}`, '-frames:v', '1', shot], { stdio: 'ignore' });
-    throw new Error(`${code}: ${err.message} (the screen at that moment: ${path.relative(ctx.root, shot)})`);
+    const shot = path.join(ctx.out, `video-${name.split(':')[0].replace(/\W+/g, '-')}-failed.png`);
+    grab(shot);
+    throw new Error(`${name}: ${err.message} (the screen at that moment: ${path.relative(ctx.root, shot)})`);
   } finally {
     clearInterval(track);
     if (recorder) {
@@ -338,16 +258,135 @@ async function record(ctx, qml, code) {
   }
 }
 
+function webp(raw, out, skip = 0) {
+  if (process.env.KLC_VIDEO_RAW) fs.copyFileSync(raw, path.join(process.env.KLC_VIDEO_RAW, `${path.basename(out, '.webp')}.mkv`));
+  const r = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-ss', String(skip), '-i', raw, '-vf', `fps=24,scale=${W}:-2:flags=lanczos`, '-c:v', 'libwebp_anim', '-lossless', '0', '-quality', '82', '-compression_level', '5', '-loop', '0', '-an', out], { stdio: 'inherit' });
+  if (r.status !== 0) throw new Error(`ffmpeg could not make ${path.basename(out)}`);
+}
+
+async function hero(ctx, qml, ui) {
+  const out = path.join(ctx.out, 'media', `klc-demo-${ui}.webp`);
+  await session(ctx, qml, `${path.basename(out)}: a message typed in the wrong layout, then German without umlauts`, async s => {
+    for (const c of CHATS) s.warm(c.langs);
+    const show = c => s.set({ chat: true, name: c.name, status: 'online', avatar: c.avatar, messages: c.before, input: '', typing: 0 });
+    show(CHATS[0]);
+    await s.sleep(500);
+    await s.record();
+    for (const [i, c] of CHATS.entries()) {
+      const quick = i > 0;
+      if (quick) {
+        s.set({ chat: false });
+        await s.sleep(380);
+        show(c);
+        await s.sleep(450);
+      } else await s.sleep(300);
+      s.set({ input: c.typed, typing: quick ? 1100 : 1300 });
+      await s.sleep(quick ? 1400 : 1700);
+      s.set({ selected: true, platforms: KEYS.copy, low: 0 });
+      await s.sleep(quick ? 850 : 1050);
+      s.set({ platforms: KEYS.open });
+      await s.sleep(300);
+      await s.open(c.langs, c.typed, ui);
+      s.set({ selected: false, dim: true, platforms: [], low: LOW });
+      await s.sleep(quick ? 1700 : 2300);
+      s.set({ keys: ['Enter'] });
+      await s.sleep(550);
+      await s.close('Return', { keys: [], dim: false, platforms: KEYS.paste, low: 0 });
+      await s.sleep(350);
+      const fixed = s.pasted();
+      if (!fixed || fixed === c.typed) throw new Error('KLC did not copy the fix');
+      s.set({ input: fixed, typing: 0 });
+      await s.sleep(quick ? 600 : 750);
+      s.set({ platforms: [] });
+      await s.sleep(220);
+      s.set({ messages: [...c.before, { me: true, text: fixed }], input: '' });
+      await s.sleep(quick ? 1700 : 1200);
+    }
+    await s.stop();
+    webp(s.raw, out, 0.5);
+  });
+  return [out];
+}
+
+async function options(ctx, qml, ui) {
+  const out = path.join(ctx.out, 'media', `klc-demo-options-${ui}.webp`);
+  const sc = OPTIONS[ui];
+  await session(ctx, qml, `${path.basename(out)}: options of a marked word and capital letters`, async s => {
+    s.warm(sc.langs);
+    s.set({ chat: false, cursor: true });
+    await s.open(sc.langs, sc.text, ui, { low: 120, scale: 1.2 });
+    await s.record();
+    await s.sleep(700);
+    s.set({ caption: sc.say.look, low: 120 });
+    await s.sleep(700);
+    await s.pick(sc.look, sc.choose, 1900);
+    await s.sleep(500);
+    s.set({ caption: sc.say.caps });
+    await s.sleep(600);
+    await s.pick(sc.capital, 'all', 1600);
+    await s.sleep(900);
+    s.set({ caption: sc.say.done, keys: ['Enter'] });
+    await s.sleep(1500);
+    await s.close('Return', { caption: '', keys: [] });
+    await s.sleep(300);
+    await s.stop();
+    webp(s.raw, out, 0.4);
+  });
+  return [out];
+}
+
+async function styles(ctx, qml) {
+  const out = path.join(ctx.out, 'media', 'klc-demo-styles.webp');
+  const shots = [];
+  await session(ctx, qml, `${path.basename(out)}: ${STYLES.length} window styles`, async s => {
+    s.warm('de-en');
+    s.set({ chat: false });
+    for (const theme of STYLES) {
+      await s.open('de-en', 'Vielen Dank f[r die Gr[-e! Bis n\'chste Woche', 'en', { theme, low: 1, scale: 1 });
+      await s.sleep(700);
+      const g = s.where();
+      const file = path.join(s.work, `${theme}.png`);
+      s.grab(file);
+      shots.push({ file, box: g });
+      await s.close('Escape');
+    }
+    const cols = 3;
+    const cell = shots[0].box;
+    const gap = 36;
+    const rows = Math.ceil(shots.length / cols);
+    const tw = cols * cell[2] + (cols + 1) * gap;
+    const th = rows * cell[3] + (rows + 1) * gap;
+    const args = ['-loglevel', 'error', '-y'];
+    for (const sh of shots) args.push('-i', sh.file);
+    const parts = shots.map((sh, i) => `[${i}:v]crop=${sh.box[2]}:${sh.box[3]}:${sh.box[0]}:${sh.box[1]}[c${i}]`);
+    let chain = `color=c=0xdfe4eb:s=${tw}x${th}[bg0]`;
+    shots.forEach((sh, i) => {
+      const cx = gap + (i % cols) * (cell[2] + gap);
+      const cy = gap + Math.floor(i / cols) * (cell[3] + gap);
+      chain += `;[bg${i}][c${i}]overlay=${cx}:${cy}[bg${i + 1}]`;
+    });
+    const graph = `${parts.join(';')};${chain};[bg${shots.length}]scale=${W}:-2:flags=lanczos[out]`;
+    const r = spawnSync('ffmpeg', [...args, '-filter_complex', graph, '-map', '[out]', '-frames:v', '1', '-c:v', 'libwebp', '-quality', '88', out], { stdio: 'inherit' });
+    if (r.status !== 0) throw new Error('ffmpeg could not make the styles picture');
+  });
+  return [out];
+}
+
 module.exports = async function video(ctx) {
   const qml = qmlTool();
   if (!qml) throw new Error('qml from Qt 6 is missing (Arch: qt6-declarative, Debian/Ubuntu: qml6-module-qtquick and qt6-declarative-dev-tools)');
-  fs.mkdirSync(ctx.out, { recursive: true });
   fs.mkdirSync(path.join(ctx.out, 'media'), { recursive: true });
-  console.log('Two demo videos: English interface with German text, Russian interface with Russian text. A few minutes.');
+  const only = (process.env.KLC_VIDEO_ONLY || '').split(',').filter(Boolean);
+  const want = what => !only.length || only.includes(what);
+  console.log('Demo pictures for README.md and README.ru.md. A few minutes.');
   const made = [];
-  for (const code of Object.keys(SCENES)) made.push(...(await record(ctx, qml, code)));
+  for (const ui of ['en', 'ru']) {
+    if (want(`hero-${ui}`)) made.push(...(await hero(ctx, qml, ui)));
+    if (want(`options-${ui}`)) made.push(...(await options(ctx, qml, ui)));
+  }
+  if (want('styles')) made.push(...(await styles(ctx, qml)));
   const mb = f => (fs.statSync(f).size / 1048576).toFixed(1);
   for (const f of made) console.log(`  ${path.relative(ctx.root, f)}  ${mb(f)} MB`);
-  console.log('README.md shows them from the media branch on GitHub; the release commands in RELEASE.md push build/media there.');
+  console.log('README.md and README.ru.md show them from the media branch on GitHub; the release commands in RELEASE.md push build/media there.');
   return [];
 };

@@ -108,6 +108,7 @@
   "row_original": "מקור",
   "row_original_picks": "מקור: מילים לא ודאיות מסומנות בצהוב",
   "row_plus": "{label} + {list}",
+  "row_translit": "מאותיות לטיניות → {lang}",
   "row_with_caps": "עם CapsLock",
   "settings_done": "סיום",
   "settings_hint": "רחפו מעל סגנון כדי לנסות אותו, לחיצה בוחרת. גודל: {keys}.",

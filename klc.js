@@ -247,7 +247,7 @@ function uiDir(dir) {
   return { buffer, list, has, sign, ok: () => fs.existsSync(path.join(dir, 'Main.qml')), file: dir };
 }
 
-const VERSION = '1.0.5';
+const VERSION = '1.0.6';
 const REPO = 'SatoshiMota/klc';
 const LANGS_DIR = path.join(__dirname, 'langs');
 const HOME_LANGS = process.platform === 'win32' ? path.join(path.dirname(places.cache), 'langs') : path.join(places.data, 'langs');
@@ -600,7 +600,8 @@ const pair = (() => {
       for (const ch of (get().marks || {})[native()] || '') normMap[ch] = '';
       normRe = new RegExp(`[${escape(Object.keys(normMap))}]`, 'g');
     }
-    return word.replace(normRe, ch => normMap[ch]);
+    const out = word.replace(normRe, ch => normMap[ch]).replace(/i\u0307/g, 'i');
+    return code === 'el' && out.length > 1 && out.endsWith('σ') ? `${out.slice(0, -1)}ς` : out;
   };
   const LOOK = {
     Cyrillic: { a: 'а', c: 'с', e: 'е', o: 'о', p: 'р', x: 'х', y: 'у', A: 'А', B: 'В', C: 'С', E: 'Е', H: 'Н', K: 'К', M: 'М', O: 'О', P: 'Р', T: 'Т', X: 'Х' },
@@ -1131,6 +1132,214 @@ const lang = (() => {
   return { logProb, isWord, zipf, validWord, sortedHas, reset, corpus, PARAMS };
 })();
 
+const translit = (() => {
+  const SHARED = [
+    ['shch', 'щ'], ['sch', 'щ'], ['sh', 'ш'], ['ch', 'ч'], ['zh', 'ж'], ['kh', 'х'], ['ts', 'ц'], ['yu', 'ю'], ['ju', 'ю'], ['iu', 'ю'],
+    ['ya', 'я'], ['ja', 'я'], ['ia', 'я'], ['a', 'а'], ['b', 'б'], ['v', 'в'], ['d', 'д'], ['e', 'е'], ['z', 'з'], ['k', 'к'], ['l', 'л'],
+    ['m', 'м'], ['n', 'н'], ['o', 'о'], ['p', 'п'], ['r', 'р'], ['s', 'с'], ['t', 'т'], ['u', 'у'], ['f', 'ф'], ['c', 'ц'], ['c', 'к'],
+    ['j', 'й'], ['w', 'в'], ['x', 'кс'], ['q', 'к'], ["'", 'ь'], ["'", ''],
+  ];
+  const RULES = {
+    ru: SHARED.concat([['yo', 'ё'], ['jo', 'ё'], ['ye', 'е'], ['je', 'е'], ["''", 'ъ'], ['g', 'г'], ['e', 'э'], ['i', 'и'], ['i', 'й'], ['h', 'х'], ['y', 'ы'], ['y', 'й'], ['j', 'ж'], ['w', 'ш'], ['x', 'х']]),
+    uz: [
+      ["o'", 'ў'], ["g'", 'ғ'], ['sh', 'ш'], ['ch', 'ч'], ['yo', 'ё'], ['yu', 'ю'], ['ya', 'я'], ['ye', 'е'], ['ts', 'ц'], ['a', 'а'], ['b', 'б'],
+      ['v', 'в'], ['g', 'г'], ['d', 'д'], ['e', 'е'], ['e', 'э'], ['j', 'ж'], ['z', 'з'], ['i', 'и'], ['y', 'й'], ['k', 'к'], ['l', 'л'], ['m', 'м'],
+      ['n', 'н'], ['o', 'о'], ['p', 'п'], ['r', 'р'], ['s', 'с'], ['t', 'т'], ['u', 'у'], ['f', 'ф'], ['x', 'х'], ['h', 'ҳ'], ['q', 'қ'], ["'", 'ъ'],
+      ['c', 'ц'], ['w', 'в'],
+    ],
+    bg: SHARED.concat([['sht', 'щ'], ['yo', 'йо'], ['jo', 'йо'], ['g', 'г'], ['h', 'х'], ['i', 'и'], ['i', 'й'], ['y', 'ъ'], ['y', 'й'], ['a', 'ъ'], ['u', 'ъ'], ['j', 'ж'], ['w', 'ш']]),
+    uk: SHARED.concat([['ye', 'є'], ['je', 'є'], ['ie', 'є'], ['yi', 'ї'], ['ji', 'ї'], ['g', 'г'], ['g', 'ґ'], ['h', 'г'], ['h', 'х'], ['e', 'є'], ['i', 'і'], ['i', 'и'], ['i', 'ї'], ['i', 'й'], ['y', 'и'], ['y', 'й'], ["'", "'"]]),
+    el: [
+      ['th', 'θ'], ['ps', 'ψ'], ['ks', 'ξ'], ['ch', 'χ'], ['kh', 'χ'], ['ph', 'φ'], ['ou', 'ου'], ['ai', 'αι'], ['ei', 'ει'], ['oi', 'οι'],
+      ['av', 'αυ'], ['af', 'αυ'], ['ev', 'ευ'], ['ef', 'ευ'], ['au', 'αυ'], ['eu', 'ευ'], ['mp', 'μπ'], ['nt', 'ντ'], ['gk', 'γκ'],
+      ['a', 'α'], ['b', 'β'], ['b', 'μπ'], ['g', 'γ'], ['d', 'δ'], ['d', 'ντ'], ['e', 'ε'], ['e', 'αι'], ['z', 'ζ'], ['h', 'η'], ['h', 'χ'],
+      ['i', 'ι'], ['i', 'η'], ['i', 'υ'], ['i', 'ει'], ['i', 'οι'], ['k', 'κ'], ['l', 'λ'], ['m', 'μ'], ['n', 'ν'], ['x', 'χ'], ['x', 'ξ'],
+      ['o', 'ο'], ['o', 'ω'], ['p', 'π'], ['r', 'ρ'], ['s', 'σ'], ['t', 'τ'], ['y', 'υ'], ['f', 'φ'], ['v', 'β'], ['w', 'ω'], ['u', 'ου'],
+      ['u', 'υ'], ['c', 'κ'], ['q', 'κ'], ['j', 'ξ'], ['8', 'θ'], ['3', 'ξ'],
+    ],
+  };
+  const SOFT = /[бвгґдзклмнпрстфхцчшщ]$/;
+  const SPLIT = { ru: ['ь', 'ъ'], uk: ['ь', "'"] };
+  const memo = new Map();
+  let last = { text: null, code: null, list: [] };
+
+  function best(word, code = pair.native(), valid = false) {
+    const rules = RULES[code];
+    const w = word.toLowerCase().replace(/[ʻʼ‘’]/g, "'");
+    const key = `${code}:${valid ? '+' : ''}${w}`;
+    if (memo.has(key)) return memo.get(key);
+    let top = { word: '', z: 0 };
+    let left = valid ? 96 : 800;
+    const walk = (at, acc, added) => {
+      if (left <= 0) return;
+      if (at === w.length) {
+        left--;
+        const end = code === 'el' ? acc.replace(/σ$/, 'ς') : acc;
+        let z = (code === 'el' ? Math.max(lang.zipf(code, end), latin.accentZipf(end)) : lang.zipf(code, end)) - added / 2;
+        if (valid && z <= 0 && !added && lang.validWord(code, end)) z = 0.5;
+        if (z > top.z) top = { word: end, z };
+        return;
+      }
+      for (const [lat, cyr] of rules) {
+        if (!w.startsWith(lat, at)) continue;
+        const next = at + lat.length;
+        walk(next, acc + cyr, added);
+        if (SPLIT[code] && cyr && SOFT.test(cyr) && w[next] !== "'" && (next === w.length || !/[aeiouy]/.test(w[next]))) walk(next, `${acc}${cyr}ь`, added + 1);
+        if (SOFT.test(acc) && w[at - 1] !== "'" && ((lat.length === 2 && /^[яюеёєї]$/.test(cyr)) || (code === 'uk' && cyr === 'о'))) for (const mark of SPLIT[code] || []) walk(next, acc + mark + cyr, added + 1);
+      }
+    };
+    if (rules && w.length <= 40 && (code === 'el' ? /^[a-z83]*[a-z][a-z83]*$/ : /^[a-z]+(?:'+[a-z]+)*'?$/).test(w)) walk(0, '', 0);
+    if (memo.size > 20000) memo.clear();
+    memo.set(key, top);
+    return top;
+  }
+
+  function sentences(text) {
+    const code = pair.native();
+    if (!RULES[code] || !/[A-Za-z]/.test(text)) return [];
+    if (last.text === text && last.code === code) return last.list;
+    const list = [];
+    for (const m of text.matchAll(/[\s\S]+?(?:[.!?…]+(?=\s+["'«(\[]*[A-ZА-ЯЁ]|\s*$)|\n|$)/g)) {
+      if (!m[0]) break;
+      let nat = 0;
+      let en = 0;
+      let total = 0;
+      let typed = 0;
+      let only = 0;
+      let alt = 0;
+      for (const raw of m[0].split(/\s+/)) {
+        const token = raw.length > 60 ? raw : raw.replace(/(?<=[A-Za-z])[ʻʼ‘’](?=[A-Za-z]|$)/g, "'");
+        if ((token.match(/[A-Za-z]/g) || []).length < 2) continue;
+        if (token.length > 60) {
+          total++;
+          continue;
+        }
+        total++;
+        if (sign(token)) typed++;
+        const word = token.replace(code === 'el' ? /^[^A-Za-z83]+/ : /^[^A-Za-z]+/, '').replace(code === 'el' ? /[^A-Za-z83]+$/ : /[^A-Za-z']+$/, '');
+        if (!(code === 'el' ? /^[A-Za-z83]*[A-Za-z][A-Za-z83]*$/ : /^[A-Za-z]+(?:'+[A-Za-z]+)*'?$/).test(word) || (word === word.toUpperCase() && word.length <= 4)) continue;
+        const ez = lang.zipf('en', word.replace(/'+$/, ''));
+        const hit = best(word, code);
+        const nz = hit.word.length >= 2 || hit.word === 'я' ? hit.z : 0;
+        const size = word.replace(/'/g, '').length;
+        const floor = size <= 2 ? 5 : size === 3 ? 4 : 3;
+        const lz = layoutZ(word, code);
+        if (nz >= floor && nz >= ez + 1) {
+          nat++;
+          if (lz < floor) only++;
+        } else if (ez >= 3 && ez >= nz + 1) en++;
+        else if (lz >= floor && nz < floor) alt++;
+        else if (!lz && ez < 3 && size >= 5 && best(word, code, true).z > 0 && !layoutValid(word, code)) only++;
+      }
+      list.push({ a: m.index, b: m.index + m[0].length, nat: only > 0 && alt * 3 <= nat ? nat : Math.min(nat, 1), en, total, typed });
+    }
+    const all = list.reduce((t, x) => t + x.total, 0);
+    const own = list.reduce((t, x) => t + x.nat, 0);
+    const signs = list.reduce((t, x) => t + x.typed, 0);
+    if (signs > all / 40 || own * 10 < all * 3) for (const x of list) x.nat = Math.min(x.nat, 0);
+    else for (const x of list) if (x.typed) x.nat = Math.min(x.nat, 0);
+    last = { text, code, list };
+    return list;
+  }
+
+  function layoutZ(word, code) {
+    let top = 0;
+    if (word.length > 40) return 0;
+    for (const v of layouts.variants()) {
+      let out = '';
+      try {
+        out = layouts.convert(word.toLowerCase(), 'en', code, v);
+      } catch {
+        continue;
+      }
+      if (/[A-Za-z]/.test(out) || !/^\p{L}+$/u.test(out)) continue;
+      top = Math.max(top, code === 'el' ? Math.max(lang.zipf(code, out), latin.accentZipf(out)) : lang.zipf(code, out));
+    }
+    return top;
+  }
+
+  function layoutValid(word, code) {
+    return word.length <= 40 && layouts.variants().some(v => {
+      try {
+        const out = layouts.convert(word.toLowerCase(), 'en', code, v);
+        return /^\p{L}+$/u.test(out) && !/[A-Za-z]/.test(out) && lang.validWord(code, out);
+      } catch {
+        return false;
+      }
+    });
+  }
+
+  function sign(token) {
+    if (/[A-Za-z][\[\]`<>{}~]|[\[\]`<>{}~][A-Za-z]|[A-Za-z][;:"][A-Za-z]/.test(token)) return true;
+    if (/^'[A-Za-z]/.test(token) && !/[A-Za-z]'[^A-Za-z]*$/.test(token)) return true;
+    if (/\/\/|@|www\.|\.[a-z]{2,6}(?:\/|[,.!?;:)]*$)/i.test(token) || /^[("«]*(?:[A-Za-z]\.)+[A-Za-z]?\.?[,;:!?)»"]*$/.test(token)) return false;
+    return /(?:^|\S)[,.][A-Za-z]/.test(token);
+  }
+
+  const at = (text, i) => sentences(text).find(x => i >= x.a && i < x.b) || null;
+  const spans = text => sentences(text).filter(x => x.nat >= 2 && x.nat * 2 >= x.total && x.nat > x.en).map(x => [x.a, x.b]);
+  const inside = (list, i) => list.some(([a, b]) => i >= a && i < b);
+  const english = (text, i) => {
+    const x = at(text, i);
+    return !x || !RULES[pair.native()] || x.en > x.nat;
+  };
+
+  const plain = text => !RULES[pair.native()] || !/[A-Za-z]/.test(text);
+  const word = tok => {
+    if (!RULES[pair.native()] || pair.native() === 'el' || pair.native() === 'bg') return false;
+    const core = tok.replace(/^[^A-Za-z]+/, '').replace(/[^A-Za-z']+$/, '');
+    if (core.length < 3 || !/^[A-Za-z]+(?:'+[A-Za-z]+)*'?$/.test(core)) return false;
+    const hit = best(core);
+    return hit.word.length >= 2 && hit.z >= 4;
+  };
+
+  function primary(w, code) {
+    const rules = RULES[code];
+    let out = '';
+    for (let at = 0; at < w.length;) {
+      let pick = null;
+      for (const r of rules) if (w.startsWith(r[0], at) && (!pick || r[0].length > pick[0].length)) pick = r;
+      if (!pick) return '';
+      out += pick[1];
+      at += pick[0].length;
+    }
+    return out;
+  }
+
+  function shape(from, to) {
+    if (from.length > 1 && from === from.toUpperCase() && from !== from.toLowerCase()) return to.toUpperCase();
+    return /^[A-Z]/.test(from) ? to.charAt(0).toUpperCase() + to.slice(1) : to;
+  }
+
+  function convert(text) {
+    const code = pair.native();
+    if (!spans(text).length) return text;
+    let out = '';
+    let last = 0;
+    for (const x of sentences(text).filter(y => y.nat >= 1 && y.nat > y.en)) {
+      let part = text.slice(x.a, x.b).replace(code === 'el' ? /(?<![\dA-Za-z])[A-Za-z83]*[A-Za-z][A-Za-z83]*/g : /[A-Za-z]+(?:['ʻʼ‘’]+[A-Za-z]+)*['ʻʼ‘’]?/g, (w, at) => {
+        const from = x.a + at;
+        if (w.length > 40) return w;
+        if ((w.match(/[A-Za-z]/g) || []).length < 3 && (/\d-?$/.test(text.slice(Math.max(0, from - 2), from)) || /^-?\d/.test(text.slice(from + w.length, from + w.length + 2)))) return w;
+        const lower = w.toLowerCase().replace(/[ʻʼ‘’]/g, "'");
+        let hit = best(lower, code);
+        const ez = lang.zipf('en', lower.replace(/'+$/, ''));
+        if (!hit.z && ez < 3) hit = best(lower, code, true);
+        if (hit.z >= 3 || (hit.z > 0 && (hit.z >= ez || ez < 3))) return shape(w, hit.word);
+        if (ez >= 3) return w;
+        const plainForm = primary(lower, code);
+        return plainForm ? shape(w, code === 'el' ? plainForm.replace(/σ$/, 'ς') : plainForm) : w;
+      });
+      if (code === 'el' && latin.restores()) part = latin.accents(part).out;
+      out += text.slice(last, x.a) + part;
+      last = x.b;
+    }
+    return out + text.slice(last);
+  }
+
+  return { best, spans, inside, english, plain, word, convert };
+})();
+
 const speller = (() => {
   let alphabets = null;
   const ALPHABET = () => alphabets || (alphabets = Object.fromEntries(Object.entries(pair.get().alphabets).map(([code, letters]) => [code, [...letters]])));
@@ -1473,8 +1682,10 @@ const speller = (() => {
       if (!PARAMS.firstKinds.includes(k1)) continue;
       for (const [cand, k2] of edits1(mid, code)) {
         if (cand === lower || PARAMS.twoSecondNo.includes(k2) || dropsNot(lower, cand)) continue;
-        const z = strictZipf(code, cand, 'two');
-        if (rude(code, cand) || z < (k1 === 'swap' && k2 === 'swap' ? Math.min(twoFloor(lower.length), PARAMS.twoSwapFloor) : twoFloor(lower.length))) continue;
+        const floor = k1 === 'swap' && k2 === 'swap' ? Math.min(twoFloor(lower.length), PARAMS.twoSwapFloor) : twoFloor(lower.length);
+        const raw = lang.zipf(code, cand);
+        const z = raw >= PARAMS.validFloor || floor > PARAMS.validFloor ? raw : strictZipf(code, cand, 'two');
+        if (z < floor || rude(code, cand)) continue;
         const score = z + PARAMS.bonus[k1] + PARAMS.bonus[k2] - PARAMS.penaltyTwo;
         const prev = best.get(cand);
         if (!prev || score > prev.score) best.set(cand, { cand, kind: 'two', z, score });
@@ -2590,6 +2801,14 @@ const speller = (() => {
     return own;
   }
 
+  function keepGaps(from, to) {
+    const a = from.match(/\s+/g);
+    const b = to.match(/\s+/g);
+    if (!a || !b || a.length !== b.length) return to;
+    let k = 0;
+    return to.replace(/\s+/g, () => a[k++]);
+  }
+
   function applyChanges(text, changes, spans) {
     const out = [];
     let last = 0;
@@ -2597,10 +2816,11 @@ const speller = (() => {
     for (const c of changes) {
       if (c.index < last) continue;
       const gap = text.slice(last, c.index);
-      out.push(gap, c.to);
+      const to = keepGaps(c.from, c.to);
+      out.push(gap, to);
       size += gap.length;
-      if (spans) spans.push([size, size + c.to.length]);
-      size += c.to.length;
+      if (spans) spans.push([size, size + to.length]);
+      size += to.length;
       last = c.index + c.from.length;
     }
     out.push(text.slice(last));
@@ -3055,10 +3275,54 @@ const speller = (() => {
     return { fix: best.cand };
   }
 
+  const FINAL = { he: { כ: 'ך', מ: 'ם', נ: 'ן', צ: 'ץ' }, el: { σ: 'ς' } };
+  let back = null;
+
+  function untranslit(word) {
+    const tr = pair.get().translit;
+    if (!tr || !/[A-Za-z]/.test(word)) return false;
+    if (!back) back = Object.entries(tr.map).sort((a, b) => b[1].length - a[1].length);
+    let w = word.toLowerCase();
+    for (const [cyr, lat] of back) w = w.split(lat).join(cyr);
+    return !/[a-z]/.test(w) && (lang.zipf(pair.native(), w) > 0 || lang.validWord(pair.native(), w));
+  }
+
+  function finals(text) {
+    const code = pair.native();
+    const map = FINAL[code];
+    if (!map) return [];
+    const changes = [];
+    const re = code === 'el' ? /[\p{Script=Greek}\p{M}]+/gu : /[\p{Script=Hebrew}]+/gu;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const word = m[0];
+      const last = word[word.length - 1];
+      const before = text[m.index - 1] || '';
+      const after = text[m.index + word.length] || '';
+      if (!map[last] || /[׳״]/.test(word) || /['’"\p{L}\p{M}\d]/u.test(after) || /[\p{L}\d'’"]/u.test(before)) continue;
+      const fixed = word.slice(0, -1) + map[last];
+      if (code === 'el' ? word.length < 2 : word.length < 3 || knownZipf(code, word) > 0 || lang.validWord(code, word) || !(knownZipf(code, fixed) > 0 || lang.validWord(code, fixed))) continue;
+      changes.push({ from: word, to: fixed, index: m.index, options: [], why: 'орфография' });
+    }
+    return changes;
+  }
+
+  function foreignLatin(text) {
+    const spans = [];
+    for (const m of text.matchAll(/[^.!?\n]+[.!?\n]*/g)) {
+      const words = m[0].match(/[A-Za-z]+(?:'[A-Za-z]+)*/g) || [];
+      if (words.length < 3 || /[^\x00-\x7f\s\p{P}\p{N}]/u.test(m[0].replace(/[^\p{L}]/gu, '').replace(/[A-Za-z]/g, ''))) continue;
+      if (words.filter(w => w === 'I' || w.toLowerCase() === 'a' || lang.zipf('en', w.toLowerCase()) >= 3).length * 10 < words.length * 3) spans.push([m.index, m.index + m[0].length]);
+    }
+    return at => spans.some(([a, b]) => at >= a && at < b);
+  }
+
   function dictionary(text, picks) {
     const changes = [];
     const budget = { left: PARAMS.budgetTwo };
-    const tokens = wordTokens(text);
+    const kept = translit.spans(text);
+    const lone = pair.latinOnly() ? () => false : foreignLatin(text);
+    const tokens = wordTokens(text).filter(t => !(t.code === 'en' && ((kept.length > 0 && translit.inside(kept, t.start)) || lone(t.start))));
     const used = new Set();
     for (let i = 0; i + 1 < tokens.length; i++) {
       if (used.has(i) || used.has(i + 1)) continue;
@@ -3084,7 +3348,9 @@ const speller = (() => {
       if (used.has(i)) return;
       const { word, code, start } = t;
       if (word.length < 3 || skipWords.has(word.toLowerCase())) return;
-      if (code !== 'en' && code !== 'ru' && pair.latinOnly() && latin.stripped(word)) return;
+      if (code === 'en' && untranslit(word)) return;
+      if (code !== 'en' && pair.latinOnly() && lang.zipf('en', word.toLowerCase()) >= 3.5 && lang.zipf('en', word.toLowerCase()) > lang.zipf(code, word.toLowerCase()) + 0.5) return;
+      if (code !== 'en' && code !== 'ru' && latin.restores() && latin.stripped(word)) return;
       const plain = colloquialFix(code, word);
       if (plain !== undefined) {
         if (picks && !(word.toLowerCase() === 'тока' && CURRENT_BEFORE.test(wordBefore(text, start)))) picks.push({ from: word, index: start, options: [applyCase(word, plain)], why: 'разговорное написание, не менял' });
@@ -3295,7 +3561,9 @@ const speller = (() => {
     const early = [];
     let reach = 0;
     const ru = pair.native() === 'ru';
-    for (const c of applyRules(text).concat(ru ? contextRules(text) : [], ru ? verbEndings(text) : []).filter(c => !blocked(c)).concat(own.changes).sort((a, b) => a.index - b.index || b.from.length - a.from.length)) {
+    const kept = translit.spans(text);
+    const foreign = c => kept.length > 0 && /[A-Za-z]/.test(c.from) && translit.inside(kept, c.index);
+    for (const c of applyRules(text).concat(ru ? contextRules(text) : [], ru ? verbEndings(text) : [], finals(text)).filter(c => !blocked(c) && !foreign(c)).concat(own.changes).sort((a, b) => a.index - b.index || b.from.length - a.from.length)) {
       if (c.index < reach) continue;
       early.push(c);
       reach = c.index + c.from.length;
@@ -3311,9 +3579,10 @@ const speller = (() => {
     const fixed = [];
     const done = applyChanges(stage, late, fixed);
     const touched = (a, z) => fixed.some(([x, y]) => a < y && x < z) || ownRanges(own, text, done).some(([x, y]) => a < y && x < z);
-    const phrased = PARAMS.phrases ? phraseRules(done).filter(c => !touched(c.index, c.index + c.from.length)) : [];
+    const away = c => kept.length > 0 && /[A-Za-z]/.test(c.from) && translit.inside(translit.spans(done), c.index);
+    const phrased = PARAMS.phrases ? phraseRules(done).filter(c => !touched(c.index, c.index + c.from.length) && !away(c)) : [];
     const after = phrased.length ? applyChanges(done, phrased) : done;
-    const again = late.length || phrased.length ? applyRules(after).filter(c => /[\s\u00a0]/.test(c.from)) : [];
+    const again = late.length || phrased.length ? applyRules(after).filter(c => /[\s\u00a0]/.test(c.from) && !(kept.length > 0 && /[A-Za-z]/.test(c.from) && translit.inside(translit.spans(after), c.index))) : [];
     const changes = early.concat(late, phrased, again);
     for (const c of changes) if (!c.why) c.why = reason(c.from, c.to);
     return { out: again.length ? applyChanges(after, again) : after, changes };
@@ -3381,6 +3650,11 @@ const latin = (() => {
   const WORD_RE = /\p{L}[\p{L}\p{M}]*(?:['’][\p{L}\p{M}]+)*/gu;
   const CODE_CHARS = '\\`$={}<>|#';
   const ELISION = new Set(['fr', 'it', 'pt']);
+  const ELIDED = {
+    fr: new Set('l d j m t s c n qu jusqu lorsqu puisqu quoiqu presqu quelqu aujourd'.split(' ')),
+    it: new Set('l d c m t s v n un dell all dall nell sull coll pell quest quell bell sant tutt nessun ciascun buon gl'.split(' ')),
+    pt: new Set('d n'.split(' ')),
+  };
   let skipRe = null;
   let endRe = null;
   const SKIP = { test: tok => {
@@ -3391,7 +3665,7 @@ const latin = (() => {
       });
       const keep = [...CODE_CHARS].filter(ch => !layouts.variants().some(v => lettered(ch, v)));
       const cls = keep.map(ch => `\\${ch}`).join('');
-      skipRe = new RegExp(`${cls ? `[${cls}]|` : ''}^[a-z][a-z0-9+.-]*:\\/\\/|^www\\.|\\S@\\S+\\.[a-z]{2,}|\\.[a-z]{2,4}\\/`, 'i');
+      skipRe = new RegExp(`${cls ? `[${cls}]|` : ''}^[a-z][a-z0-9+.-]*:\\/\\/|^www\\.|\\S@\\S+\\.[a-z]{2,}|\\.[a-z]{2,4}\\/.`, 'i');
       const ends = [...CODE_CHARS].filter(ch => layouts.variants().some(v => /^[.,;:!?]$/.test(layouts.convert(ch, 'en', N(), v))));
       endRe = ends.length ? new RegExp(`(?:(?<=\\S)|^)[${ends.map(ch => (/[\\\]^-]/.test(ch) ? `\\${ch}` : ch)).join('')}]+$`, 'u') : null;
     }
@@ -3399,8 +3673,9 @@ const latin = (() => {
   } };
   const ODD = /[_[\]{}\\|^~`<>=]/;
   const ODD_ALL = /[_[\]{}\\|^~`<>=]/g;
+  const SYMBOLISH = /[_[\]{}\\|^~`<>=+*#$%&@]/;
   const TOKEN = /^[«"“„(¿¡]*[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*['’]?[»"”),.;:!?…]*$/u;
-  const PARAMS = { sure: 2.5, margin: 2.0, weakMargin: 1.0, accentDominance: 1.0, accentPick: 1.5, accentFix: 2.0, accentKnownMax: 4.5, englishZipf: 3.0, shortLen: 2, loneZipf: 5.5, ctxSure: 0.95, ctxPrior: 0.995, ctxSmooth: 20, ctxTemper: 0.7, ctxPriorPow: 1, ctxCaps: 5, ctxCapsSure: 0.99, ctxOne: 0.98, ctxFix: 0.9, ctxName: 0.5, digitWord: 7.0, toneSure: 0.98, toneMix: 5, toneForms: 12 };
+  const PARAMS = { sure: 2.5, margin: 2.0, weakMargin: 1.0, accentDominance: 1.0, accentPick: 1.5, accentFix: 2.0, accentKnownMax: 4.5, englishZipf: 3.0, shortLen: 2, loneZipf: 5.5, ctxSure: 0.95, ctxPrior: 0.995, ctxSmooth: 20, ctxTemper: 0.7, ctxPriorPow: 1, ctxCaps: 5, ctxCapsSure: 0.99, ctxOne: 0.98, ctxFix: 0.9, ctxName: 0.5, digitWord: 7.0, toneSure: 0.98, toneMix: 5, toneForms: 12, dottedZipf: 3.5, dottedMargin: 1.0, stemZ: 1.0 };
   let strips = null;
   let index = null;
   let ctxIndex = null;
@@ -3408,6 +3683,7 @@ const latin = (() => {
   let tonesIndex = null;
 
   const on = () => pair.latinOnly();
+  const restores = () => tables().length > 0;
   const words = s => s.match(WORD_RE) || [];
   const letters = s => words(s).join('').length;
   const z = (code, w) => lang.zipf(code, w.toLowerCase());
@@ -3418,7 +3694,7 @@ const latin = (() => {
     if (zz > 0) return zz;
     if (valid(c, w)) return 1;
     const cut = c === 'en' ? -1 : Math.max(w.lastIndexOf("'"), w.lastIndexOf('’'));
-    if (cut > 0 && cut <= 6 && cut < w.length - 2 && (ELISION.has(c) || /^[\p{Lu}\d]/u.test(w))) {
+    if (cut > 0 && cut <= 6 && cut < w.length - 2 && ((ELISION.has(c) && ELIDED[c].has(w.slice(0, cut).toLowerCase())) || (cut >= 2 && /^[\p{Lu}\d]/u.test(w)))) {
       const head = one(w.slice(0, cut), c);
       const tail = one(w.slice(cut + 1), c);
       if (head > 0 && tail > 0) return Math.min(head, tail);
@@ -3430,7 +3706,10 @@ const latin = (() => {
   function score(s, codes) {
     const ws = words(s);
     if (!ws.length) return -1;
-    return Math.min(...ws.map(w => (ws.length > 1 && [...w].length < 2 ? Math.min(1, best(w, codes)) : best(w, codes))));
+    const parts = Math.min(...ws.map(w => (ws.length > 1 && [...w].length < 2 ? Math.min(1, best(w, codes)) : best(w, codes))));
+    const whole = s.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, '');
+    if (ws.length > 1 && /^[\p{L}\d]+(?:-[\p{L}\d]+)+$/u.test(whole)) return Math.max(parts, ...codes.map(c => z(c, whole)));
+    return parts;
   }
 
   function tables() {
@@ -3444,24 +3723,31 @@ const latin = (() => {
     return out;
   }
 
-  function loadIndex() {
-    if (index) return index;
-    index = new Map();
-    let text = '';
-    try {
-      text = store.text(`strip_${N()}.txt`);
-    } catch {
-      return index;
+  function stripForms(key) {
+    if (index === null) {
+      try {
+        index = store.buffer(`strip_${N()}.txt`);
+      } catch {
+        index = false;
+      }
     }
-    let at = 0;
-    while (at < text.length) {
-      let nl = text.indexOf('\n', at);
-      if (nl < 0) nl = text.length;
-      const sp = text.indexOf(' ', at);
-      if (sp > at && sp < nl) index.set(text.slice(at, sp), text.slice(sp + 1, nl));
-      at = nl + 1;
+    if (!index || !key) return '';
+    const target = Buffer.from(key, 'utf8');
+    let lo = 0;
+    let hi = index.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const start = mid === 0 ? 0 : index.lastIndexOf(10, mid - 1) + 1;
+      let end = index.indexOf(10, mid);
+      if (end < 0) end = index.length;
+      let sp = index.indexOf(32, start);
+      if (sp < 0 || sp > end) sp = end;
+      const cmp = Buffer.compare(index.subarray(start, sp), target);
+      if (cmp === 0) return sp < end ? index.toString('utf8', sp + 1, end) : '';
+      if (cmp < 0) lo = end + 1;
+      else hi = start;
     }
-    return index;
+    return '';
   }
 
   function loadCtx() {
@@ -3569,7 +3855,7 @@ const latin = (() => {
     for (const t of tables()) keys.add(strip(lower, t));
     const seen = new Map();
     for (const k of keys) {
-      const raw = loadIndex().get(k);
+      const raw = stripForms(k);
       if (!raw) continue;
       for (const item of raw.split(' ')) {
         const i = item.lastIndexOf(':');
@@ -3581,10 +3867,48 @@ const latin = (() => {
     return [...seen].sort((a, b) => b[1] - a[1]);
   }
 
+  const DOTTED = new Set(['tr', 'az']);
+
   function shape(orig, word) {
-    if (orig === orig.toUpperCase() && orig !== orig.toLowerCase() && orig.length > 1) return word.toUpperCase();
-    if (orig[0] !== orig[0].toLowerCase()) return word[0].toUpperCase() + word.slice(1);
+    const up = DOTTED.has(N()) ? x => x.toLocaleUpperCase('tr') : x => x.toUpperCase();
+    if (orig === orig.toUpperCase() && orig !== orig.toLowerCase() && orig.length > 1) return up(word);
+    if (orig[0] !== orig[0].toLowerCase()) return up(word[0]) + word.slice(1);
     return word;
+  }
+
+  const ASKED = { που: 'πού', πως: 'πώς' };
+
+  function questionWords(text, changes, picks) {
+    if (N() !== 'el') return;
+    const re = /(?:^|(?<=[.!;…\n]\s*))\s*(\p{L}+)(?=[^.!;…\n]*;)/gu;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const w = m[1];
+      const to = ASKED[w.toLowerCase()];
+      const at = m.index + m[0].length - w.length;
+      if (!to || changes.some(c => c.index === at) || picks.some(c => c.index === at)) continue;
+      picks.push({ from: w, index: at, options: [shape(w, to)], why: 'неоднозначно, не менял' });
+    }
+  }
+
+  function dottedI(text, changes, picks) {
+    const nat = N();
+    if (!DOTTED.has(nat)) return;
+    const re = /(?<![\p{L}\p{M}\d'’])I[\p{Ll}\p{M}]+(?![\p{L}\p{M}\d])/gu;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const at = m.index;
+      if (changes.some(c => c.index < at + m[0].length && at < c.index + c.from.length) || picks.some(c => c.index === at)) continue;
+      const dotted = 'i' + m[0].slice(1);
+      const dotless = 'ı' + m[0].slice(1);
+      const zd = Math.max(z(nat, dotted), valid(nat, dotted) ? 1 : 0);
+      const zl = Math.max(z(nat, dotless), valid(nat, dotless) ? 1 : 0, ...accentOptions(dotted).filter(o => o[0][0] === 'ı').map(o => o[1]));
+      const ze = z('en', dotted);
+      if (zd <= zl || (ze >= PARAMS.englishZipf && ze >= zd) || sentenceLang(text, at) !== nat) continue;
+      if (zd >= PARAMS.dottedZipf && zd - zl >= PARAMS.dottedMargin) changes.push({ from: m[0], to: 'İ' + m[0].slice(1), index: at, options: [], why: 'пропущены надстрочные знаки' });
+      else picks.push({ from: m[0], index: at, options: ['İ' + m[0].slice(1)], why: 'пропущены надстрочные знаки' });
+    }
+    changes.sort((a, b) => a.index - b.index);
   }
 
   function telexTone(base, tone) {
@@ -3626,11 +3950,53 @@ const latin = (() => {
     return tone ? telexTone(base, tone) : [base];
   }
 
+  function broken(p) {
+    const gaps = p.match(/(?<=\p{L})[^\p{L}\s]+(?=\p{L})/gu) || [];
+    return gaps.length >= 2 || gaps.some(g => ODD.test(g));
+  }
+
+  function stem(w) {
+    const nat = N();
+    const ch = [...w.toLowerCase()];
+    if (ch.length < 5) return false;
+    for (let k = ch.length - 1; k >= Math.max(3, Math.ceil(ch.length * 0.6), ch.length - 4); k--) {
+      const head = ch.slice(0, k).join('');
+      if (z(nat, head) > 0 || valid(nat, head)) return true;
+    }
+    return false;
+  }
+
+  function accentLike(p, c) {
+    const a = words(p).join('').toLowerCase();
+    const b = words(c).join('').toLowerCase();
+    return tables().some(t => strip(b, t) === a);
+  }
+
+  function keepTail(p, c) {
+    const a = (/[?!.,:;]+$/.exec(p) || [''])[0];
+    const b = (/[^\p{L}\p{M}\d]+$/u.exec(c) || [''])[0];
+    if (!a || !b || a === b || /[\p{L}\p{M}\d]/u.test(b) || ODD.test(p)) return c;
+    return c.slice(0, c.length - b.length) + a;
+  }
+
   function convert(text, opts = {}) {
     const mode = opts.mode || 'auto';
     const nat = N();
     const parts = text.split(/(\s+)/);
     const usable = (p, i) => i % 2 === 0 && p && !SKIP.test(p);
+    const lettered = parts.findIndex(p => /\p{L}/u.test(p));
+    const ended = i => {
+      let space = true;
+      for (let j = i - 1; j >= 0; j--) {
+        for (let k = parts[j].length - 1; k >= 0; k--) {
+          const ch = parts[j][k];
+          if (space && /\s/.test(ch)) continue;
+          space = false;
+          if (!/["»)]/.test(ch)) return /[.!?…]/.test(ch);
+        }
+      }
+      return false;
+    };
     let best = null;
     for (const v of layouts.variants()) {
       const out = parts.slice();
@@ -3657,16 +4023,25 @@ const latin = (() => {
           const b = layouts.convert(p, nat, 'en', v);
           if (b !== p) options.push({ to: b, dir: 'ru>en', z: score(b, ['en']), n: words(b).length });
           if (here <= 0) for (const t of telex(words(p).length === 1 ? words(p)[0] : '')) options.push({ to: p.replace(words(p)[0], shape(words(p)[0], t)), dir: 'en>ru', z: score(t, [nat]), n: 1, telex: true });
+          if (a !== p && !options.some(o => o.z > 0) && broken(p) && words(a).length === 1 && stem(words(a)[0])) options.push({ to: a, dir: 'en>ru', z: PARAMS.stemZ, n: 1, stem: true });
           const len = letters(p);
           const keeps = o => {
             const lost = len - letters(o.to);
-            return lost <= 0 || (here <= 0 && lost === 1 && /[.,;:!?]$/.test(o.to) && /\p{L}$/u.test(p));
+            return o.telex || lost <= 0 || (here <= 0 && lost === 1 && /[.,;:!?]$/.test(o.to) && /\p{L}$/u.test(p));
           };
           const fit = options.filter(o => o.z > 0 && words(o.to).length <= words(p).length && keeps(o)).sort((x, y) => y.z - x.z);
           const inner = fit.length > 0 && /\p{L}[^\p{L}\s-]+\p{L}/u.test(p) && words(fit[0].to).length < words(p).length;
           return fit.length ? { i, here: inner ? 0 : here, good: fit[0], fit, len } : null;
         }).filter(Boolean);
-        const sure = plans.filter(pl => pl.len >= 3 && pl.good.z >= PARAMS.sure && (pl.here <= 0 || pl.good.z - pl.here >= PARAMS.margin));
+        const real = (pl, o) => {
+          const a = words(parts[pl.i]);
+          const b = words(o.to);
+          if (o.dir !== 'en>ru' || b.length !== 1 || a.length !== 1 || /['’]/.test(o.to) || [...a[0]].length < 3 || [...b[0]].length < 3) return true;
+          const name = a[0] !== a[0].toLowerCase() && lettered >= 0 && lettered < pl.i && !ended(pl.i);
+          return name || !valid(nat, a[0]) || valid(nat, b[0]);
+        };
+        const dotOnly = pl => pl.good.dir === 'ru>en' && parts[pl.i].replace(/İ/g, 'I') === pl.good.to;
+        const sure = plans.filter(pl => pl.len >= 3 && pl.good.z >= PARAMS.sure && (pl.here <= 0 || (pl.good.z - pl.here >= PARAMS.margin && real(pl, pl.good))) && !dotOnly(pl));
         const symbol = parts.some((p, i) => {
           if (!usable(p, i) || /\d/.test(p)) return false;
           const c = layouts.convert(p, 'en', nat, v);
@@ -3674,6 +4049,7 @@ const latin = (() => {
           const ws = words(c);
           if (!letters(p) && ODD.test(p) && /^[?!]$/.test(c) && new Set(text.match(ODD_ALL)).size === 1 && (i + 2 >= parts.length || /^\p{Lu}/u.test(parts[i + 2]))) return true;
           if (letters(p) <= 2 && (letters(p) > 0 ? score(p, [nat, 'en']) <= 0 : ODD.test(p)) && ws.length === 1 && letters(c) > letters(p) && z(nat, ws[0]) >= PARAMS.loneZipf) return true;
+          if (v !== layouts.variants()[0] && c.slice(0, -1) === p.slice(0, -1) && !/[\p{L}\p{M}]$/u.test(c) && !(/[.!?]$/.test(c) && (i + 2 >= parts.length || /^\p{Lu}/u.test(parts[i + 2])))) return false;
           return ODD.test(p) && !ODD.test(c) && TOKEN.test(c) && letters(p) > 0 && score(c, [nat]) > 0;
         });
         const moved = parts.map((p, i) => (usable(p, i) ? layouts.convert(p, 'en', nat, v) : p)).join('');
@@ -3688,26 +4064,35 @@ const latin = (() => {
         const marks = (/[\p{L}\d]\((?=$|[\s.,;:!?])/u.test(text) && !shut(text) && shut(moved))
           || (/(?:^|\s)@\p{L}[^@\n]*[\p{L}.!?]@(?=$|[\s.,;:!?])/u.test(text) && !/@/.test(moved) && /"/.test(moved));
         const wrong = sure.length > 0 || symbol || marks;
-        const dirs = new Set(sure.map(pl => pl.good.dir));
+        const both = pl => pl.fit.some(o => o.dir !== pl.good.dir && words(o.to).join(' ') === words(pl.good.to).join(' '));
+        const dirs = new Set(sure.filter(pl => !both(pl)).map(pl => pl.good.dir));
+        if (!dirs.size && sure.length) {
+          const sum = code => sure.reduce((t, pl) => t + words(pl.good.to).reduce((u, w) => u + z(code, w), 0), 0);
+          dirs.add(sum(nat) >= sum('en') ? 'en>ru' : 'ru>en');
+        }
         if (symbol || marks) {
           dirs.add('en>ru');
           gain++;
         }
         if (dirs.size === 1) for (const pl of plans) pl.good = pl.fit.find(o => dirs.has(o.dir)) || pl.good;
         const done = new Set();
-        for (const pl of plans) {
+        const take = plans.filter(pl => {
+          if (dotOnly(pl) && dirs.size === 1 && dirs.has('ru>en') && sure.some(x => x !== pl)) return pl.good.z >= pl.here - 1;
           const grows = letters(pl.good.to) > pl.len;
-          const ok = pl.here <= 0 ? (pl.len > PARAMS.shortLen || wrong) : (pl.good.z - pl.here >= (wrong ? PARAMS.weakMargin : PARAMS.margin) || (wrong && grows)) && (pl.len >= 3 || wrong);
-          if (!ok) continue;
-          out[pl.i] = pl.good.to;
+          return pl.here <= 0 ? (pl.len > PARAMS.shortLen || wrong) : (pl.good.z - pl.here >= (wrong ? PARAMS.weakMargin : PARAMS.margin) || (wrong && grows)) && (pl.len >= 3 || wrong) && real(pl, pl.good);
+        });
+        const hard = take.some(pl => pl.good.dir !== 'en>ru' || !accentLike(parts[pl.i], pl.good.to));
+        for (const pl of take) {
+          out[pl.i] = hard ? pl.good.to : keepTail(parts[pl.i], pl.good.to);
           stats[pl.good.dir]++;
           done.add(pl.i);
           gain++;
         }
+        const later = [];
         for (const d of dirs) {
           const [from, to] = d === 'en>ru' ? ['en', nat] : [nat, 'en'];
           parts.forEach((p, i) => {
-            if (done.has(i) || !usable(p, i)) return;
+            if (done.has(i) || !usable(p, i) || later.some(x => x.i === i)) return;
             const c = layouts.convert(p, from, to, v);
             if (c === p) return;
             const digit = /^\d$/.test(p) && words(c).length === 1 && z(to, words(c)[0]) >= PARAMS.digitWord;
@@ -3717,10 +4102,16 @@ const latin = (() => {
             const joined = !same && words(p).length > words(c).length && words(c).join('').replace(/['’]/g, '') === words(p).join('') && score(c, [to]) > 0;
             const lone = !same && !words(p).length && words(c).length === 1 && z(to, words(c)[0]) >= PARAMS.loneZipf;
             if (!same && !joined && !lone && !digit && !mark) return;
-            out[i] = c;
-            done.add(i);
-            extra++;
+            if (same && d === 'ru>en' && letters(p) >= 3 && words(p).join('') !== words(p).join('').toUpperCase() && score(p, [nat]) > 0 && score(c, ['en']) <= 0) return;
+            later.push({ i, c, same, d });
           });
+        }
+        const loud = hard || later.some(x => !x.same || SYMBOLISH.test(parts[x.i])) || take.some(pl => SYMBOLISH.test(parts[pl.i]));
+        for (const x of later) {
+          if (x.same && !loud && x.d === 'en>ru' && !SYMBOLISH.test(parts[x.i]) && !/\p{L}\/$/u.test(parts[x.i])) continue;
+          out[x.i] = x.c;
+          done.add(x.i);
+          if (!x.same) extra++;
         }
       }
       const res = { out: out.join(''), stats, variant: v, gain, extra };
@@ -3730,24 +4121,41 @@ const latin = (() => {
     return { out: best.out, changed: best.out !== text, dir, stats: best.stats, segs: [], variant: best.variant };
   }
 
+  const spans = { text: null, code: null, last: null, seen: new Map() };
+
   function sentenceLang(text, at) {
+    if (spans.text !== text || spans.code !== N()) Object.assign(spans, { text, code: N(), last: null, seen: new Map() });
+    const last = spans.last;
+    if (last && at >= last.from && at < last.end) return last.lang;
     const from = Math.max(text.lastIndexOf('.', at), text.lastIndexOf('!', at), text.lastIndexOf('?', at), text.lastIndexOf('\n', at)) + 1;
-    let end = text.slice(at).search(/[.!?\n]/);
-    end = end < 0 ? text.length : at + end;
-    let nat = 0;
-    let en = 0;
-    for (const w of words(text.slice(from, end))) {
-      const kn = known(N(), w);
-      const ke = known('en', w);
-      if (kn && !ke) nat++;
-      else if (ke && !kn) en++;
-      else if (kn && ke && z('en', w) > z(N(), w) + 1) en++;
-      else if (kn && ke && z(N(), w) > z('en', w) + 1) nat++;
+    const stop = /[.!?\n]/g;
+    stop.lastIndex = at;
+    const hit = stop.exec(text);
+    const end = hit ? hit.index : text.length;
+    const key = `${from}:${end}`;
+    if (!spans.seen.has(key)) {
+      let nat = 0;
+      let en = 0;
+      for (const w of words(text.slice(from, end))) {
+        const kn = known(N(), w);
+        const ke = known('en', w);
+        if (kn && !ke) nat++;
+        else if (ke && !kn) en++;
+        else if (kn && ke && z('en', w) > z(N(), w) + 1) en++;
+        else if (kn && ke && z(N(), w) > z('en', w) + 1) nat++;
+      }
+      spans.seen.set(key, en > nat ? 'en' : N());
     }
-    return en > nat ? 'en' : N();
+    spans.last = { from, end, lang: spans.seen.get(key) };
+    return spans.last.lang;
   }
 
   const stripped = w => tables().length > 0 && accentOptions(w.toLowerCase()).some(o => adds(w.toLowerCase(), o[0]));
+
+  function accentZipf(w) {
+    const lower = w.toLowerCase();
+    return tables().length > 0 ? Math.max(0, ...accentOptions(lower).filter(o => adds(lower, o[0])).map(o => o[1])) : 0;
+  }
 
   function adds(orig, cand) {
     if (/^[\x00-\x7f]*$/.test(orig)) return true;
@@ -3781,7 +4189,7 @@ const latin = (() => {
         continue;
       }
       if (single) continue;
-      const zn = z(nat, lower);
+      const zn = pair.get().restoreInvalid && !valid(nat, lower) && z(nat, lower) < opts[0][1] ? 0 : z(nat, lower);
       const ze = z('en', lower);
       if (ze >= PARAMS.englishZipf && ze >= zn) continue;
       if (ctx) {
@@ -3791,16 +4199,18 @@ const latin = (() => {
       if (zn > 0 || valid(nat, lower)) {
         const diff = opts[0][1] - zn;
         if (diff < PARAMS.accentPick || ze >= PARAMS.englishZipf || !native) continue;
-        const one = opts.length === 1 || opts[0][1] - opts[1][1] >= PARAMS.accentDominance;
+        const one = opts.length === 1 || opts[0][1] - opts[1][1] >= (pair.get().accentDominance || PARAMS.accentDominance);
         if (one && zn <= PARAMS.accentKnownMax && diff >= PARAMS.accentFix && !valid(nat, lower)) changes.push({ from: w, to: shape(w, opts[0][0]), index: m.index, options: [], why: 'пропущены надстрочные знаки' });
         else picks.push({ from: w, index: m.index, options: opts.slice(0, 3).map(o => shape(w, o[0])), why: 'пропущены надстрочные знаки' });
         continue;
       }
       if (!native) continue;
-      const sole = opts.length === 1 || opts[0][1] - opts[1][1] >= PARAMS.accentDominance;
+      const sole = opts.length === 1 || opts[0][1] - opts[1][1] >= (pair.get().accentDominance || PARAMS.accentDominance);
       if (sole && opts[0][1] > 0) changes.push({ from: w, to: shape(w, opts[0][0]), index: m.index, options: opts.slice(1, 3).map(o => shape(w, o[0])), why: 'пропущены надстрочные знаки' });
       else picks.push({ from: w, index: m.index, options: opts.slice(0, 3).map(o => shape(w, o[0])), why: 'пропущены надстрочные знаки' });
     }
+    dottedI(text, changes, picks);
+    questionWords(text, changes, picks);
     let out = '';
     let at = 0;
     for (const c of changes) {
@@ -3954,7 +4364,7 @@ const latin = (() => {
     tonesIndex = null;
   }
 
-  return { on, convert, accents, stripped, telex, known, sentenceLang, reset, PARAMS };
+  return { on, restores, convert, accents, stripped, accentZipf, telex, known, sentenceLang, reset, PARAMS };
 })();
 
 const smart = (() => {
@@ -3963,7 +4373,10 @@ const smart = (() => {
   let variant = '';
   const convert = (text, from, to, v) => layouts.convert(text, K(from), K(to), v === undefined ? variant : v);
 
-  const PARAMS = { kappa: 1.5, tau: 2.25, rho: 12.0, bias: 3.0, resid: 0.3, noLetters: 10.0, bothOov: 0.0, bothOovNative: 0, validZipf: 2.5, quoteOov: 4.0, tailPenalty: 0.5, tailMargin: 4, acronymZipf: 3.0, typoZipf: 3.0, slipZipf: 4.0, mixedZipf: 3.0, digitWordZipf: 7.0 };
+  const PARAMS = { kappa: 1.5, tau: 2.25, rho: 12.0, bias: 3.0, resid: 0.3, noLetters: 10.0, bothOov: 0.0, bothOovNative: 0, validZipf: 2.5, quoteOov: 4.0, tailPenalty: 0.5, tailMargin: 4, acronymZipf: 3.0, typoZipf: 3.0, slipZipf: 4.0, mixedZipf: 3.0, digitWordZipf: 7.0, accentLoss: 0.5, seenShort: 20, seenLong: 5, seenSure: 50, seenEnglish: 4.0, translitOov: 20 };
+
+  const ACRONYMS = new Set('ssd hdd usb pdf kde cpu gpu ram rom api url html css sql php ios ui ux ai cd dvd gps sms vpn dns ip tcp udp http https json xml csv hdmi lan wifi wlan nfc bios uefi iso gnu nasa fbi cia usa eu ceo cto hr seo crm erp doc docx xls xlsx ppt txt png jpg jpeg gif svg mp3 mp4 avi mkv zip rar tar gz exe apk app lol omg btw fyi asap faq diy gmt utc usd eur gb mb kb tb khz mhz ghz fps dpi rpm kwh mah gbps mbps ssh ftp git npm sdk ide cli gui os pc ok it pr qa tv dj vip lte vr ar id bmw ibm amd msi hp lg ps ea gta nba nfl bbc cnn ufc mma mms rtx gtx nvme oled lcd led sim imei pin otp kpi mvp roi smm rgb hdr ips atx psu nas raid ntfs gpt llm ocr pvp pve npc rpg mmo afk wtf irl'.split(' '));
+  const UNITS = new Set('к кк т тыс млн млрд р руб кг г гр км м см мм л мл гб мб кб тб гц кгц мгц ггц вт квт шт мин ч сек с лет год мес х е й я го ти ой ый ая ое ые ых'.split(' '));
 
   const ZH_HOSTS_UK = new Set(['що', 'ну', 'так', 'та', 'це', 'вже', 'а', 'і', 'й', 'але', 'ти', 'ми', 'ви', 'я', 'він', 'вона', 'вони', 'там', 'тут', 'тоді', 'все', 'як', 'коли', 'де', 'куди', 'хто']);
   const ZH_HOSTS = new Set(['что', 'вот', 'так', 'ну', 'да', 'это', 'уж', 'а', 'и', 'но', 'ты', 'мы', 'вы', 'я', 'он', 'она', 'они', 'там', 'тут', 'тогда', 'всё', 'все', 'то', 'как', 'когда', 'где', 'куда', 'кто']);
@@ -4025,6 +4438,7 @@ const smart = (() => {
     /^[a-z]+(?:_[a-z0-9]+)+$/i,
     /^[a-z]+(?:[A-Z][a-z0-9]*){2,}$/,
     /^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+$/,
+    /^[vV]\d+(?:\.\d+)+[A-Za-z]?[.,;:!?)]*$/,
   ];
   const CAMEL_RES = FIXED_RES.slice(6, 8);
 
@@ -4072,6 +4486,7 @@ const smart = (() => {
     let fixed = false;
     if (typed === 'en' && N() !== 'ru' && !digitLetters() && (pair.script(N()) === 'Cyrillic' ? /[A-Za-z]\d|\d[A-Za-z]/ : /[A-Z]\d|\d[A-Za-z]/).test(tok)) fixed = true;
     if (typed === 'ru' && N() !== 'ru' && N() !== 'uk' && insideJoiner().test(tok)) fixed = true;
+    if (typed === 'en' && !fixed && /^[A-Z]{2,6}-\d{1,4}[.,;:!?)]*$/.test(tok) && !lang.isWord(N(), convert(tok.replace(/[^A-Za-z]/g, ''), 'en', 'ru').toLowerCase())) fixed = true;
     if (typed === 'en' && !fixed) {
       for (const re of FIXED_RES) {
         if (CAMEL_RES.includes(re) && shiftLetters()) continue;
@@ -4104,24 +4519,37 @@ const smart = (() => {
     return code === 'ru' && typoWords.ru.has(word.toLowerCase());
   }
 
-  function wordLogProb(code, word) {
+  function wordLogProb(code, word, converted) {
     const real = K(code);
     if (!lang.isWord(real, word) && typoWord(code, word)) return { lp: Math.log(10) * (lang.PARAMS.slope * (PARAMS.typoZipf - 6) - 3), hit: true };
     if (real !== 'ru' && real !== 'en' && !lang.isWord(real, word) && lang.validWord(real, word)) return { lp: Math.log(10) * (lang.PARAMS.slope * (PARAMS.validZipf - 6) - 3), hit: true };
+    if (!converted && real === N() && !latin.on() && latin.restores() && !lang.isWord(real, word)) {
+      const alt = latin.accentZipf(word);
+      if (alt > 0) return { lp: Math.log(10) * (lang.PARAMS.slope * (alt - PARAMS.accentLoss - 6) - 3), hit: true };
+    }
     return { lp: lang.logProb(real, word), hit: lang.isWord(real, word) };
   }
 
   function scoreReading(text, target, converted) {
-    const matches = text.match(PART_RE[target]);
     let sum = 0;
     let hit = false;
+    let whole = 0;
+    const rest = target === 'en' && /[A-Za-z]-[A-Za-z\d]/.test(text) ? text.replace(/[A-Za-z]+(?:-[A-Za-z\d]+)+/g, m => {
+      if (!lang.isWord('en', m.toLowerCase())) return m;
+      const w = wordLogProb('en', m, converted);
+      sum += w.lp;
+      if (w.hit) hit = true;
+      whole++;
+      return ' ';
+    }) : text;
+    const matches = rest.match(PART_RE[target]);
     if (matches) {
       for (const p of matches) {
-        const w = wordLogProb(target, p);
+        const w = wordLogProb(target, p, converted);
         sum += w.lp;
         if (w.hit) hit = true;
       }
-    } else if (converted && !/\d/.test(text)) {
+    } else if (!whole && converted && !/\d/.test(text)) {
       sum -= PARAMS.noLetters;
     }
     const odd = text.match(target === 'en' ? ODD_EN_RE : ODD_RE);
@@ -4205,9 +4633,10 @@ const smart = (() => {
     const ru = bestReading(tok, typed, 'ru');
     const en = bestReading(tok, typed, 'en');
     const convTarget = typed === 'ru' ? 'en' : 'ru';
-    const pen = PARAMS.kappa + (ru.hit || en.hit ? 0 : N() === 'ru' ? PARAMS.bothOov : PARAMS.bothOovNative);
+    const pen = PARAMS.kappa + (ru.hit || en.hit ? 0 : (N() === 'ru' ? PARAMS.bothOov : PARAMS.bothOovNative) + (typed === 'en' && translit.word(tok) ? PARAMS.translitOov : 0));
     const out = { ru: ru.sum, en: en.sum };
     out[convTarget] -= pen;
+    if (typed === 'ru' && /[A-Za-z]/.test(en.text || '') && /[^\P{L}A-Za-z]/u.test(en.text || '')) out.en -= PARAMS.rho;
 
     return { em: out, text: { ru: ru.text, en: en.text }, variant: { ru: ru.variant || '', en: en.variant || '' }, hit: { ru: ru.hit, en: en.hit } };
   }
@@ -4341,6 +4770,63 @@ const smart = (() => {
     return (zr >= ze ? toRu : toEn) + m[2];
   }
 
+  function seenRussian(tok, en) {
+    const unit = /^[(«"]*\d+(?:[.,]\d+)?-?([А-Яа-яЁё]{1,3})[$€₽%]?[.,!?:;)»"]*$/.exec(tok);
+    if (unit && UNITS.has(unit[1].toLowerCase())) return true;
+    const word = (tok.match(/[А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)*/g) || []).join('-').toLowerCase();
+    if (!word || word.length < 2) return false;
+    const seen = w => {
+      if (lang.isWord('ru', w) || lang.validWord('ru', w)) return true;
+      const c = lang.corpus();
+      const n = c ? c.count(w.replace(/ё/g, 'е')) : 0;
+      if (w.length === 2) return n >= PARAMS.seenShort;
+      return n >= PARAMS.seenSure || (n >= PARAMS.seenLong && (!en || (en.match(PART_RE.en) || []).every(x => lang.zipf('en', x.toLowerCase()) < PARAMS.seenEnglish)));
+    };
+    if (seen(word)) return true;
+    const pieces = word.split('-');
+    return pieces.length > 1 && pieces.every(w => w.length >= 2 && seen(w));
+  }
+
+  function weakEnglish(tok, en) {
+    const letters = t => (t.match(/\p{L}/gu) || []).length;
+    const words = en.match(PART_RE.en) || [];
+    if (!words.length || letters(en) < letters(tok) || /[^\x00-\x7f]/.test(en.replace(/[^\p{L}]/gu, ''))) return true;
+    return /(\p{L})\1\1/iu.test(tok) && words.every(w => lang.zipf('en', w.toLowerCase()) === 0);
+  }
+
+  function russianToken(tok, en) {
+    if (weakEnglish(tok, en)) return true;
+    const letters = tok.replace(/[^А-Яа-яЁё]/g, '');
+    const words = (en.match(PART_RE.en) || []).map(w => w.toLowerCase());
+    const caps = letters.length >= 2 && letters === letters.toUpperCase();
+    if (caps && words.some(w => ACRONYMS.has(w))) return false;
+    return seenRussian(tok, en) || (caps && words.every(w => lang.zipf('en', w) === 0));
+  }
+
+  function keepRussianRuns(items, states, decision, parts) {
+    const kept = k => {
+      const it = items[k];
+      if (!it || states[k] !== it.typed || (decision[it.i] && decision[it.i].target !== it.typed)) return false;
+      return it.typed === 'ru' || /\d/.test(parts[it.i]);
+    };
+    for (let a = 0; a < items.length; a++) {
+      if (items[a].typed !== 'ru' || states[a] !== 'en') continue;
+      let b = a;
+      while (b + 1 < items.length && items[b + 1].typed === 'ru' && states[b + 1] === 'en') b++;
+      const russian = k => kept(k) && items[k].typed === 'ru';
+      const bounded = (russian(a - 1) || russian(b + 1)) && (a === 0 || kept(a - 1)) && (b + 1 >= items.length || kept(b + 1));
+      const run = items.slice(a, b + 1);
+      if (run.length > 3 || items.filter((it, k) => russian(k)).length < run.length) {
+        a = b;
+        continue;
+      }
+      if (bounded && run.every(it => russianToken(parts[it.i], (it.text && it.text.en) || ''))) {
+        for (const it of run) decision[it.i] = { typed: 'ru', target: 'ru', text: null };
+      }
+      a = b;
+    }
+  }
+
   function smartConvert(text, opts = {}) {
     if (latin.on()) return latin.convert(text, opts);
     const mode = opts.mode || 'auto';
@@ -4356,8 +4842,23 @@ const smart = (() => {
       if (info && info.typed && !info.fixed) items.push({ i, typed: info.typed });
     }
 
+    const kept = mode === 'auto' ? translit.spans(text) : [];
+    if (kept.length) {
+      let at = 0;
+      const starts = parts.map(p => {
+        const here = at;
+        at += p.length;
+        return here;
+      });
+      for (let j = items.length - 1; j >= 0; j--) {
+        if (items[j].typed !== 'en' || !translit.inside(kept, starts[items[j].i])) continue;
+        infos[items[j].i].fixed = true;
+        items.splice(j, 1);
+      }
+    }
     if (N() === 'sr' && mode === 'auto') {
-      const words = text.match(/[A-Za-zčćđšžČĆĐŠŽ\[\];'\\]+/g) || [];
+      const plain = text.replace(/(^|[\s(«"„“])\[([^[\]\n]*[A-Za-zčćđšžČĆĐŠŽ][^[\]\n]*)\](?=$|[\s.,;:!?"»”)])/g, '$1$2');
+      const words = plain.match(/[A-Za-zčćđšžČĆĐŠŽ\[\];'\\]+/g) || [];
       const wrong = /[A-Za-z.,!?]@(?![\w.@-])/.test(text) || words.some(w => /[qwxyQWXY\[\];'\\]/.test(w) && lang.zipf('en', w.toLowerCase()) < PARAMS.acronymZipf);
       if (!wrong) {
         for (let j = items.length - 1; j >= 0; j--) {
@@ -4436,9 +4937,27 @@ const smart = (() => {
         while (j >= 0 && !/\S/.test(parts[j])) j--;
         const letter = j >= 0 && /^[^A-Za-z]*[A-Z][^A-Za-z]*$/.test(tok) && !/[.!?…]["»)]*$/.test(parts[j]);
         const lost = N() !== 'ru' && N() !== 'uk' && pair.spell() && amid && it.hit && !it.hit.ru;
-        if (!acronym(tok) && !letter && !lost) return;
+        const prev = items[k - 1];
+        const caps = /^[^A-Za-z]*[A-Z]{2,5}[^A-Za-z]*$/.test(tok) && prev && prev.typed === 'en' && kept(k - 1) && (parts[prev.i].match(PART_RE.en) || []).some(w => /[a-z]/.test(w) && lang.zipf('en', w.toLowerCase()) >= 3);
+        if (!acronym(tok) && !letter && !lost && !caps) return;
         if (kept(k - 1) && kept(k + 1)) decision[it.i] = { typed: 'en', target: 'en', text: null };
       });
+      const lone = k => {
+        const it = items[k];
+        if (!it || it.typed !== 'en' || states[k] === 'en' || !/^[^A-Za-z]*[A-Z](?:[^A-Za-z]+[A-Z])*[^A-Za-z]*$/.test(parts[it.i])) return false;
+        let j = it.i - 1;
+        while (j >= 0 && !/\S/.test(parts[j])) j--;
+        return j >= 0 && !/[.!?…]["»)]*$/.test(parts[j]);
+      };
+      for (let a = 0; a < items.length; a++) {
+        if (!lone(a)) continue;
+        let b = a;
+        while (b + 1 < items.length && lone(b + 1) && items[b + 1].i === items[b].i + 2) b++;
+        if ((b > a || /[A-Z][^A-Za-z]+[A-Z]/.test(parts[items[a].i])) && kept(a - 1) && kept(b + 1)) {
+          for (let k = a; k <= b; k++) decision[items[k].i] = { typed: 'en', target: 'en', text: null };
+        }
+        a = b;
+      }
     }
     if (mode === 'auto') {
       items.forEach((it, k) => {
@@ -4446,6 +4965,7 @@ const smart = (() => {
         if (items[k - 1].i !== it.i - 2) return;
         if (slipped(parts[items[k - 1].i], parts[it.i])) decision[it.i] = { typed: 'ru', target: 'ru', text: null };
       });
+      if (N() === 'ru') keepRussianRuns(items, states, decision, parts);
     }
 
     let last = null;
@@ -4503,8 +5023,11 @@ const smart = (() => {
       if (d && d.typed !== d.target) {
         if (d.text) out[i] = d.text;
         else out[i] = infos[i].typed || d.whole ? convert(p, d.typed, d.target) : convertPunct(p, d.typed, d.target);
+        const num = /^\d+[-‐]/.exec(p);
+        if (num && d.typed === 'en' && /^\d+[-‐][A-Za-z]+[^A-Za-z\d]*$/.test(p) && !/^\p{Nd}+[-‐]$/u.test(convert(num[0], d.typed, d.target))) out[i] = num[0] + convert(p.slice(num[0].length), d.typed, d.target);
+        if (d.typed === 'en' && /[A-Za-z]/.test(out[i]) && /[^\P{L}A-Za-z]/u.test(out[i]) && !/[^\P{L}A-Za-z]/u.test(p)) out[i] = p;
         if (N() !== 'ru' && d.typed === 'en' && infos[i].typed === 'en') {
-          if (/^#[A-Za-z]/.test(p)) out[i] = `#${out[i].slice(1)}`;
+          if (/^#[A-Za-z]/.test(p) && !(/^\p{L}/u.test(out[i]) && lang.isWord(N(), out[i].replace(/[^\p{L}\p{M}]/gu, '').toLowerCase()))) out[i] = `#${out[i].slice(1)}`;
           const look = /^[A-Za-z]$/.test(p) ? (N() === 'uk' ? LOOK_UK : pair.lookalikes())[p] : '';
           if (look && !lang.isWord(N(), out[i]) && lang.isWord(N(), look)) out[i] = look;
         }
@@ -4531,6 +5054,7 @@ const marks = (() => {
   const TOKEN_RE = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*|[^\s\p{L}\p{N}]/gu;
   const MAX_CELLS = 4_000_000;
   const BAND = 250;
+  const LOOK = 64;
 
   function tokens(text) {
     const list = [];
@@ -4564,6 +5088,30 @@ const marks = (() => {
       const dmin = full ? -n : Math.min(0, m - n) - BAND;
       const dmax = full ? m : Math.max(0, m - n) + BAND;
       const width = full ? m + 1 : dmax - dmin + 1;
+      if ((n + 1) * width > MAX_CELLS * 4) {
+        let i = lo;
+        let j = lo;
+        while (i < hiA && j < hiB) {
+          if (a[i].w === b[j].w) {
+            matchA[i] = j;
+            matchB[j] = i;
+            i++;
+            j++;
+            continue;
+          }
+          let di = 0;
+          let dj = 0;
+          for (let k = 1; k <= LOOK && !dj && j + k < hiB; k++) if (b[j + k].w === a[i].w) dj = k;
+          for (let k = 1; k <= LOOK && !di && i + k < hiA; k++) if (a[i + k].w === b[j].w) di = k;
+          if (dj && (!di || dj <= di)) j += dj;
+          else if (di) i += di;
+          else {
+            i++;
+            j++;
+          }
+        }
+        return { a, b, matchA, matchB };
+      }
       const table = new Uint32Array((n + 1) * width);
       const at = (i, j) => {
         const d = j - i;
@@ -4667,8 +5215,9 @@ const marks = (() => {
       const insWords = h.ins.filter(j => isWord(al.b[j]));
       const delWords = h.del.filter(i => isWord(al.a[i]));
       const whole = insWords.length ? finalText.slice(al.b[insWords[0]].s, al.b[insWords[insWords.length - 1]].e) : '';
+      const place = new Map(delWords.map((d, k) => [d, k]));
       for (const i of h.del) {
-        const k = delWords.indexOf(i);
+        const k = place.has(i) ? place.get(i) : -1;
         const to = k < 0 ? '' : delWords.length === insWords.length ? al.b[insWords[k]].w : k === 0 ? whole : '';
         out.push({ s: al.a[i].s, e: al.a[i].e, k: 'bad', to });
       }
@@ -4712,17 +5261,33 @@ const spacing = (() => {
     return native;
   }
 
+  function clean(at, text) {
+    const start = Math.max(text.lastIndexOf(' ', at), text.lastIndexOf('\n', at), text.lastIndexOf('\t', at)) + 1;
+    const gap = /\s/g;
+    gap.lastIndex = at + 1;
+    const rest = gap.exec(text);
+    const left = text.slice(start, at);
+    const right = text.slice(at + 1, rest ? rest.index : text.length);
+    const one = w => !/\p{Script=Latin}/u.test(w) || !/[^\P{L}\p{Script=Latin}]/u.test(w);
+    const known = w => {
+      const bare = w.replace(/[^\p{L}\p{M}]/gu, '').toLowerCase();
+      return [pair.native(), 'en'].some(c => lang.zipf(c, bare) > 0 || lang.validWord(c, bare));
+    };
+    return /^[(«"'„“\[]*[\p{L}\p{M}]+$/u.test(left) && /^[\p{L}\p{M}]+[)»"'”\].,!?;:…]*$/u.test(right) && one(left) && one(right) && known(left) && known(right);
+  }
+
   function check(text) {
     let count = 0;
     const swap = (re, to) => {
       if (!re) return;
       text = text.replace(re, (...args) => {
-        count++;
-        return to(args);
+        const out = to(args);
+        if (out !== args[0]) count++;
+        return out;
       });
     };
     swap(pair.native() === 'fr' ? BEFORE_FR : BEFORE, () => '');
-    swap(nativeRes().comma, () => ', ');
+    swap(nativeRes().comma, args => (clean(args[args.length - 2], args[args.length - 1]) ? ', ' : ','));
     swap(nativeRes().stop, args => `${args[1]} `);
     swap(UNIT, args => `${args[1]} ${args[2]}`);
     return { out: text, count };
@@ -4872,7 +5437,19 @@ const grammar = (() => {
   }
 
   function englishOnly(text) {
-    if (!pair.latinOnly()) return restoreApostrophes(text);
+    if (!pair.latinOnly()) {
+      if (translit.plain(text)) return restoreApostrophes(text);
+      let count = 0;
+      let capitals = 0;
+      const out = text.replace(/[^.!?\n]+[.!?\n]*/g, (part, at) => {
+        if (!translit.english(text, at)) return part;
+        const r = restoreApostrophes(part);
+        count += r.count;
+        capitals += r.capitals;
+        return r.out;
+      });
+      return { out, count, capitals };
+    }
     let count = 0;
     let capitals = 0;
     const out = text.replace(/[^.!?\n]+[.!?\n]*/g, (part, at) => {
@@ -5585,7 +6162,7 @@ function checkedList(apostrophes) {
 }
 
 function fixText(text) {
-  const accented = latin.on() ? latin.accents(text) : { out: text, changes: [] };
+  const accented = latin.restores() ? latin.accents(text) : { out: text, changes: [] };
   const spelled = speller.check(accented.out);
   const spaced = spacing.check(spelled.out);
   const grammatical = grammar.check(spaced.out, { capitals: false });
@@ -5661,6 +6238,7 @@ function variants(text) {
       add('plain', plain.changed ? T('row_auto_ignore_caps', { dir: autoName(plain) }) : T('row_as_is_ignore_caps'), plain.out);
     }
     const nat = pair.short(pair.native());
+    add('translit', T('row_translit', { lang: nat }), translit.convert(text));
     for (const [dir, label] of [['en>ru', `EN → ${nat}`], ['ru>en', `${nat} → EN`]]) {
       if (caps !== 2 && auto.changed && !mixed && auto.dir === dir) continue;
       add(dir, label, smartConvert(text, { mode: dir }).out);
@@ -5668,11 +6246,12 @@ function variants(text) {
   } else {
     note = T(pair.native() === 'ru' ? 'note_long_commas' : 'note_long', { n: i18n.num(MAX_FIX_CHARS) });
     if (caps) add('caps', caps === 2 ? T('row_ignore_caps') : T('row_with_caps'), smartConvert(caps === 2 ? text : flipped).out);
+    add('translit', T('row_translit', { lang: pair.short(pair.native()) }), translit.convert(text));
   }
 
   let main = rows.find(r => r.id === 'fix') || rows.find(r => r.id === 'auto') || null;
   const picks = short ? speller.flag((main || rows[0]).text) : [];
-  if (short && latin.on()) {
+  if (short && latin.restores()) {
     const own = latin.accents((main || rows[0]).text).picks;
     for (let i = picks.length - 1; i >= 0; i--) if (own.some(p => picks[i].index < p.index + p.from.length && p.index < picks[i].index + picks[i].from.length)) picks.splice(i, 1);
     picks.push(...own);
@@ -5758,7 +6337,7 @@ function prepare(raw) {
   return raw.replace(/\r\n?/g, '\n').replace(CONTROL_CHARS, '');
 }
 
-function typedWrong(src, t, at, word, code) {
+function typedWrong(src, t, at, word, code, memo) {
   if (!src || !/^\p{L}+$/u.test(word) || /[A-Za-z]/.test(word)) return '';
   let latin = '';
   try {
@@ -5767,8 +6346,40 @@ function typedWrong(src, t, at, word, code) {
     return '';
   }
   if (!/[A-Za-z]/.test(latin) || /[^\x21-\x7e]/.test(latin)) return '';
-  const nth = [...t.slice(0, at + 1).matchAll(new RegExp(`(?<!\\p{L})${word}(?=[,?])`, 'giu'))].length - 1;
-  const hits = [...src.matchAll(new RegExp(`(?<![\\p{L}\\[\\];',.\`<>{}:"~])${latin.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}([,?])`, 'giu'))];
+  const fold = x => x.toUpperCase().toLowerCase();
+  const put = (map, key, item) => {
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(item);
+  };
+  if (!memo.runs) {
+    memo.runs = new Map();
+    for (const m of t.matchAll(/(?<!\p{L})\p{L}+(?=[,?])/gu)) put(memo.runs, fold(m[0]), { w: m[0], end: m.index + m[0].length });
+    memo.starts = new Map();
+    for (const m of src.matchAll(/(?<![\p{L}\[\];',.`<>{}:"~])[\x21-\x7e\u212a\u017f]/gu)) {
+      put(memo.starts, fold(m[0]), m.index);
+      put(memo.starts, fold(m[0]) + fold(src[m.index + 1] || ''), m.index);
+    }
+  }
+  if (!memo.words.has(word)) {
+    const same = new RegExp(`^${word}$`, 'iu');
+    memo.words.set(word, (memo.runs.get(fold(word)) || []).filter(r => same.test(r.w)).map(r => r.end));
+  }
+  if (!memo.hits.has(latin)) {
+    const re = new RegExp(`${latin.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}([,?])`, 'iuy');
+    const hits = [];
+    let next = 0;
+    for (const p of memo.starts.get(fold(latin[0]) + (latin.length > 1 ? fold(latin[1]) : '')) || []) {
+      if (p < next) continue;
+      re.lastIndex = p;
+      const m = re.exec(src);
+      if (!m) continue;
+      hits.push(m);
+      next = p + m[0].length;
+    }
+    memo.hits.set(latin, hits);
+  }
+  const nth = memo.words.get(word).filter(e => e <= at).length - 1;
+  const hits = memo.hits.get(latin);
   return nth >= 0 && hits[nth] ? hits[nth][1] : '';
 }
 
@@ -5780,20 +6391,23 @@ function sharedKey(row, src) {
   } catch {}
   if (!same) return;
   const t = row.text;
-  const taken = (a, b) => row.marks.some(m => m.s < b && m.e > a);
+  const covered = new Uint8Array(t.length + 1);
+  for (const m of row.marks) covered.fill(1, Math.max(0, m.s), Math.min(t.length, m.e));
+  const tail = t.trimEnd().length;
+  const memo = { words: new Map(), hits: new Map() };
   const add = [];
   const fixed = [];
-  for (const hit of t.matchAll(/(\p{L})([,?])(?=(\s*)(\p{L}*))/gu)) {
-    const at = hit.index + 1;
-    const [, before, mark, gap, next] = hit;
-    if (taken(at, at + 1)) continue;
+  for (const hit of t.matchAll(/(?<!\p{L})(\p{L}+)([,?])(?=(\s*)(\p{L}*))/gu)) {
+    const [, word, mark, gap, next] = hit;
+    const at = hit.index + word.length;
+    if (covered[at]) continue;
+    const before = word.match(/\p{L}$/u)[0];
     const latin = /[A-Za-z]/.test(before);
     if (mark === ',' && !latin) {
-      const end = !t.slice(at + 1).trim();
+      const end = at + 1 >= tail;
       const lower = next.toLowerCase();
       const title = gap && /^\p{Lu}/u.test(next) && (next.length === 1 || /\p{Ll}/u.test(next)) && lang.isWord(code, lower) && !speller.isName(code, lower);
-      const word = t.slice(0, at).match(/\p{L}+$/u)[0];
-      const typed = row.id === 'orig' ? '' : typedWrong(src, t, at, word, code);
+      const typed = row.id === 'orig' || !(end || title || (/\n/.test(gap) && next)) ? '' : typedWrong(src, t, at, word, code, memo);
       if (typed && (end || (title && !/\n/.test(gap) && typed === ','))) {
         fixed.push(at);
         continue;
@@ -7111,5 +7725,5 @@ if (require.main === module) {
     process.exit(1);
   });
 } else {
-  module.exports = { store, layouts, lang, speller, smart, latin, marks, spacing, grammar, commas, clipboard, viewFor, editPairs, pairs, pair, i18n, packsView, VERSION };
+  module.exports = { store, layouts, lang, speller, smart, latin, marks, spacing, grammar, commas, clipboard, translit, viewFor, editPairs, pairs, pair, i18n, packsView, VERSION };
 }

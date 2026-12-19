@@ -108,6 +108,7 @@
   "row_original": "Originál",
   "row_original_picks": "Originál: sporná slova jsou označena žlutě",
   "row_plus": "{label} + {list}",
+  "row_translit": "Z latinky → {lang}",
   "row_with_caps": "S CapsLockem",
   "settings_done": "Hotovo",
   "settings_hint": "Najetím na styl ho vyzkoušíte, kliknutím vyberete. Velikost: {keys}.",

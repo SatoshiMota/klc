@@ -108,6 +108,7 @@
   "row_original": "متن اصلی",
   "row_original_picks": "متن اصلی: واژه‌های مشکوک زرد علامت خورده‌اند",
   "row_plus": "{label} + {list}",
+  "row_translit": "از حروف لاتین → {lang}",
   "row_with_caps": "با CapsLock",
   "settings_done": "تمام",
   "settings_hint": "برای امتحان روی سبک بروید، کلیک انتخاب می‌کند. اندازه: {keys}.",

@@ -108,6 +108,7 @@
   "row_original": "Original",
   "row_original_picks": "Original: unclear words are marked yellow",
   "row_plus": "{label} + {list}",
+  "row_translit": "Translit → {lang}",
   "row_with_caps": "With CapsLock",
   "settings_done": "Done",
   "settings_hint": "Point at a style to try it, click to choose. Zoom: {keys}.",

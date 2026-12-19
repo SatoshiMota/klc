@@ -108,6 +108,7 @@
   "row_original": "Оригинал",
   "row_original_picks": "Оригинал: спорне речи су означене жутом",
   "row_plus": "{label} + {list}",
+  "row_translit": "Са латинице → {lang}",
   "row_with_caps": "Са CapsLock-ом",
   "settings_done": "Готово",
   "settings_hint": "Пређите преко стила да га испробате, клик бира. Размера: {keys}.",

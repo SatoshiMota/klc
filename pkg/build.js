@@ -36,7 +36,7 @@ const NEEDS = {
   windows: ['curl', 'tar', 'xz', '7z', 'rsvg-convert'],
   mac: ['curl', 'tar', 'xz', '7z', 'rsvg-convert'],
   linux: ['curl', 'tar', 'xz', '7z', 'rsvg-convert', 'rpmbuild', 'mksquashfs'],
-  video: ['Xvfb', 'xdotool', 'xclip', 'xsetroot', 'ffmpeg', 'rsvg-convert'],
+  video: ['Xvfb', 'xdotool', 'xclip', 'xsetroot', 'ffmpeg'],
 };
 const LINUX_DEBS = {
   x64: [

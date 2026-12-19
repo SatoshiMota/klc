@@ -108,6 +108,7 @@
   "row_original": "Originale",
   "row_original_picks": "Originale: parole dubbie evidenziate in giallo",
   "row_plus": "{label} + {list}",
+  "row_translit": "Traslitterazione → {lang}",
   "row_with_caps": "Con CapsLock",
   "settings_done": "Fatto",
   "settings_hint": "Passa il cursore su uno stile per provarlo, un clic lo sceglie. Dimensione: {keys}.",

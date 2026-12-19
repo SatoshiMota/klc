@@ -108,6 +108,7 @@
   "row_original": "Բնագիր",
   "row_original_picks": "Բնագիր․ կասկածելի բառերը նշված են դեղինով",
   "row_plus": "{label} + {list}",
+  "row_translit": "Լատինատառից → {lang}",
   "row_with_caps": "CapsLock-ով",
   "settings_done": "Պատրաստ է",
   "settings_hint": "Տարեք կուրսորը ոճի վրա փորձելու համար, սեղմումն ընտրում է։ Չափ․ {keys}։",

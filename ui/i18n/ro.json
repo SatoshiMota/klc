@@ -108,6 +108,7 @@
   "row_original": "Original",
   "row_original_picks": "Original: cuvintele îndoielnice sunt marcate cu galben",
   "row_plus": "{label} + {list}",
+  "row_translit": "Din litere latine → {lang}",
   "row_with_caps": "Cu CapsLock",
   "settings_done": "Gata",
   "settings_hint": "Treceți cu cursorul peste un stil ca să-l încercați, un clic îl alege. Dimensiune: {keys}.",

@@ -108,6 +108,7 @@
   "row_original": "Оригинал",
   "row_original_picks": "Оригинал: спорните зборови се означени со жолто",
   "row_plus": "{label} + {list}",
+  "row_translit": "Од латиница → {lang}",
   "row_with_caps": "Со CapsLock",
   "settings_done": "Готово",
   "settings_hint": "Поминете преку стил за да го пробате, кликот избира. Големина: {keys}.",

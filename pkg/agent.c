@@ -649,7 +649,6 @@ static int copy(void) {
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR line, int show) {
   locate();
-  loadTexts();
   int argc = 0;
   wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
   const wchar_t *mode = argc > 1 ? argv[1] : L"--open";
@@ -659,7 +658,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR line, int show) {
     MessageBoxW(NULL, argc > 2 ? argv[2] : L"", L"KLC", MB_OK | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND);
     return 0;
   }
-  if (!wcscmp(mode, L"--agent")) return agent(argc > 2 && !wcscmp(argv[2], L"--hello"));
   if (!wcscmp(mode, L"--install")) {
     setAutostart(TRUE);
     return startSelf(L"--agent") ? 0 : 1;
@@ -673,6 +671,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR line, int show) {
     quitAll();
     return 0;
   }
+  loadTexts();
+  if (!wcscmp(mode, L"--agent")) return agent(argc > 2 && !wcscmp(argv[2], L"--hello"));
   if (!FindWindowW(AGENT_CLASS, NULL)) startSelf(L"--agent");
   DWORD node = launchNode();
   for (int i = 0; node && i < 80; i++) {
@@ -1094,15 +1094,15 @@ static int uninstall(void) {
 int main(int argc, char **argv) {
   locate();
   signal(SIGCHLD, SIG_IGN);
-  loadTexts();
   const char *mode = argc > 1 ? argv[1] : "";
-  if (!strcmp(mode, "--agent")) return agent();
-  if (!strcmp(mode, "--install")) return install(0);
   if (!strcmp(mode, "--uninstall")) return uninstall();
   if (!strcmp(mode, "--fire")) {
     pid_t running = agentPid();
     return running && kill(running, SIGUSR1) == 0 ? 0 : 1;
   }
+  loadTexts();
+  if (!strcmp(mode, "--agent")) return agent();
+  if (!strcmp(mode, "--install")) return install(0);
   install(1);
   openWindow();
   return 0;

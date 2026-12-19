@@ -108,6 +108,7 @@
   "row_original": "Оригінал",
   "row_original_picks": "Оригінал: спірні слова позначено жовтим",
   "row_plus": "{label} + {list}",
+  "row_translit": "Трансліт → {lang}",
   "row_with_caps": "З урахуванням CapsLock",
   "settings_done": "Готово",
   "settings_hint": "Наведіть на стиль, щоб приміряти, клік вибирає. Масштаб: {keys}.",

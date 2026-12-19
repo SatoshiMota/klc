@@ -108,6 +108,7 @@
   "row_original": "Оригинал",
   "row_original_picks": "Оригинал: спорные слова отмечены жёлтым",
   "row_plus": "{label} + {list}",
+  "row_translit": "Транслит → {lang}",
   "row_with_caps": "С учётом CapsLock",
   "settings_done": "Готово",
   "settings_hint": "Наведи на стиль, чтобы примерить, клик выбирает. Масштаб: {keys}.",

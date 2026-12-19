@@ -108,6 +108,7 @@
   "row_original": "الأصل",
   "row_original_picks": "الأصل: الكلمات غير المؤكدة معلَّمة بالأصفر",
   "row_plus": "{label} + {list}",
+  "row_translit": "من الحروف اللاتينية → {lang}",
   "row_with_caps": "مع CapsLock",
   "settings_done": "تم",
   "settings_hint": "مرّر فوق نمط لتجربته، والنقر يختاره. الحجم: {keys}.",

@@ -108,6 +108,7 @@
   "row_original": "Оригинал",
   "row_original_picks": "Оригинал: спорните думи са отбелязани в жълто",
   "row_plus": "{label} + {list}",
+  "row_translit": "Транслитерация → {lang}",
   "row_with_caps": "С отчитане на CapsLock",
   "settings_done": "Готово",
   "settings_hint": "Посочете стил, за да го пробвате, щракването избира. Мащаб: {keys}.",

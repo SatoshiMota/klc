@@ -108,6 +108,7 @@
   "row_original": "Арыгінал",
   "row_original_picks": "Арыгінал: спрэчныя словы пазначаны жоўтым",
   "row_plus": "{label} + {list}",
+  "row_translit": "Трансліт → {lang}",
   "row_with_caps": "З улікам CapsLock",
   "settings_done": "Гатова",
   "settings_hint": "Навядзіце на стыль, каб прымерыць, клік выбірае. Маштаб: {keys}.",

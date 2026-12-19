@@ -1,5 +1,5 @@
 KLC-DATA 3
-KLC dictionaries and rules: English (shared by every pair). klc.js reads it from its langs folder (downloaded languages live in the KLC settings folder).
+KLC dictionaries and rules: English (shared by every pair). klc.js reads it from its langs folder (inside KLC compressed as <code>.txt.br, the one in use unpacked into the cache folder).
 Plain text: open it in any editor. If you change something, klc.js finds the parts again and rebuilds its caches.
 
 Each part starts with a line "### name". Kind text is plain text, base64 is binary data written as letters.
@@ -12,40 +12,40 @@ Contents:
   misspell_en.json       common typos (patterns)
   tri_en.json            letter trigrams to tell languages apart
 
-version: e1c079b3769a8f32
-size: 000002262138
+version: 794188aed14fa49a
+size: 000002262744
 ## contents: name, start (bytes from the file start), length in bytes, kind
-@ en/0061.txt 000000002413 000000046797 text
-@ en/0062.txt 000000049227 000000047225 text
-@ en/0063.txt 000000096469 000000072019 text
-@ en/0064.txt 000000168505 000000042585 text
-@ en/0065.txt 000000211107 000000029157 text
-@ en/0066.txt 000000240281 000000028713 text
-@ en/0067.txt 000000269011 000000026228 text
-@ en/0068.txt 000000295256 000000030950 text
-@ en/0069.txt 000000326223 000000028786 text
-@ en/006a.txt 000000355026 000000008693 text
-@ en/006b.txt 000000363736 000000012877 text
-@ en/006c.txt 000000376630 000000025267 text
-@ en/006d.txt 000000401914 000000050596 text
-@ en/006e.txt 000000452527 000000017628 text
-@ en/006f.txt 000000470172 000000017025 text
-@ en/0070.txt 000000487214 000000054885 text
-@ en/0071.txt 000000542116 000000003216 text
-@ en/0072.txt 000000545349 000000041591 text
-@ en/0073.txt 000000586957 000000081100 text
-@ en/0074.txt 000000668074 000000035856 text
-@ en/0075.txt 000000703947 000000016189 text
-@ en/0076.txt 000000720153 000000011395 text
-@ en/0077.txt 000000731565 000000020260 text
-@ en/0078.txt 000000751842 000000000595 text
-@ en/0079.txt 000000752454 000000003160 text
-@ en/007a.txt 000000755631 000000002366 text
-@ extra_en.txt 000000758015 000000013755 text
-@ misspell_en.json 000000771792 000000212817 text
-@ rules_en.json 000000984628 000001179331 text
-@ tri_en.json 000002163976 000000068906 text
-@ typos_en.tsv 000002232900 000000029237 text
+@ en/0061.txt 000000002446 000000046797 text
+@ en/0062.txt 000000049260 000000047225 text
+@ en/0063.txt 000000096502 000000072019 text
+@ en/0064.txt 000000168538 000000042585 text
+@ en/0065.txt 000000211140 000000029157 text
+@ en/0066.txt 000000240314 000000028713 text
+@ en/0067.txt 000000269044 000000026228 text
+@ en/0068.txt 000000295289 000000030950 text
+@ en/0069.txt 000000326256 000000028786 text
+@ en/006a.txt 000000355059 000000008693 text
+@ en/006b.txt 000000363769 000000012877 text
+@ en/006c.txt 000000376663 000000025267 text
+@ en/006d.txt 000000401947 000000050596 text
+@ en/006e.txt 000000452560 000000017628 text
+@ en/006f.txt 000000470205 000000017025 text
+@ en/0070.txt 000000487247 000000054885 text
+@ en/0071.txt 000000542149 000000003216 text
+@ en/0072.txt 000000545382 000000041591 text
+@ en/0073.txt 000000586990 000000081100 text
+@ en/0074.txt 000000668107 000000035856 text
+@ en/0075.txt 000000703980 000000016189 text
+@ en/0076.txt 000000720186 000000011395 text
+@ en/0077.txt 000000731598 000000020260 text
+@ en/0078.txt 000000751875 000000000595 text
+@ en/0079.txt 000000752487 000000003160 text
+@ en/007a.txt 000000755664 000000002366 text
+@ extra_en.txt 000000758048 000000014328 text
+@ misspell_en.json 000000772398 000000212817 text
+@ rules_en.json 000000985234 000001179331 text
+@ tri_en.json 000002164582 000000068906 text
+@ typos_en.tsv 000002233506 000000029237 text
 ## end of contents
 ### en/0061.txt
 74 a and
@@ -8428,6 +8428,8 @@ abspath
 acdlite
 activeseconds
 adb
+add-on
+add-ons
 addingafirewall
 addr
 addrman
@@ -8439,6 +8441,7 @@ allocator
 alpn
 amazonaws
 amqp
+anti-virus
 antialiasing
 antmanler
 apidoc
@@ -8512,6 +8515,7 @@ awt
 azurewebsites
 babeljs
 babelrc
+back-up
 backoff
 backport
 backpressure
@@ -8567,6 +8571,7 @@ bugfixes
 bugzilla
 buildah
 buildpack
+built-in
 builtin
 bundlers
 busybox
@@ -8583,6 +8588,7 @@ carto
 cartodb
 caskroom
 ccache
+cd-rom
 cdb
 cdn
 cdot
@@ -8599,6 +8605,8 @@ changesets
 charset
 chdir
 cheatsheet
+check-in
+check-out
 checkboxes
 checkpointed
 checkpointing
@@ -8633,6 +8641,10 @@ cmdline
 cncf
 cnf
 cni
+co-founder
+co-op
+co-worker
+co-workers
 coc
 codebases
 codecov
@@ -8674,6 +8686,7 @@ coreutils
 coros
 couchdb
 cov
+covid-19
 crd
 createrawtransaction
 creativecommons
@@ -8791,13 +8804,23 @@ downsampled
 doxygen
 dpkg
 drawable
+drop-down
 dropwizard
 dsl
 dsn
 dst
 duckduckgo
+dvd-rom
 dylib
 dynamodb
+e-bike
+e-book
+e-books
+e-commerce
+e-mail
+e-mails
+e-sim
+e-sports
 eax
 ebs
 echarts
@@ -8855,6 +8878,7 @@ fallbackfee
 fallthrough
 fasta
 fastq
+father-in-law
 favicon
 favicons
 fds
@@ -8876,6 +8900,7 @@ fluentd
 fmt
 fno
 focusable
+follow-up
 fontsize
 foobar
 forall
@@ -8897,6 +8922,7 @@ fsprojects
 fsx
 fsync
 ftl
+full-time
 fullname
 fulltext
 func
@@ -9002,6 +9028,7 @@ heatmap
 helloflask
 heroku
 herokuapp
+hi-fi
 holoviews
 hotkeys
 hoverable
@@ -9110,6 +9137,7 @@ junit
 jupyter
 jvm
 jwt
+k-pop
 kaggle
 karaf
 kbd
@@ -9186,12 +9214,14 @@ loadable
 loadbalancer
 lockfile
 lodash
+log-in
 logfile
 logits
 logname
 logrotate
 logrus
 logstash
+long-term
 lookbehind
 loopback
 lowercased
@@ -9208,6 +9238,7 @@ mademistakes
 magalhas
 mailto
 mainnet
+make-up
 makefile
 makefiles
 malloc
@@ -9280,6 +9311,7 @@ mongod
 monoid
 monorepo
 monotonically
+mother-in-law
 mountpoint
 moz
 mpi
@@ -9343,6 +9375,7 @@ nixpkgs
 nlp
 nocookie
 nodemon
+non-profit
 noop
 noreply
 normalizer
@@ -9378,6 +9411,7 @@ oci
 ogg
 onbuild
 onclick
+one-on-one
 onerror
 oneshot
 onnx
@@ -9391,6 +9425,8 @@ openshift
 opentracing
 openvswitch
 openwhisk
+opt-in
+opt-out
 optgroup
 optimizers
 oreilly
@@ -9410,6 +9446,7 @@ parallelization
 parameterization
 parameterize
 paramref
+part-time
 partitioner
 passwd
 passwordless
@@ -9429,6 +9466,7 @@ phonenumbers
 phpdoc
 phpied
 phpunit
+pick-up
 pid
 pingcap
 pipelining
@@ -9440,6 +9478,8 @@ playframework
 plist
 plnkr
 plt
+plug-in
+plug-ins
 pluggable
 pluralize
 pocoo
@@ -9448,6 +9488,7 @@ polyfill
 polyfilled
 polyfills
 polyline
+pop-up
 popovers
 postcss
 postfix
@@ -9552,6 +9593,7 @@ reactivex
 reactjs
 readonly
 readthedocs
+real-time
 realname
 realpath
 recognizer
@@ -9639,6 +9681,7 @@ scaffolded
 scatterplot
 schedulable
 schwag
+sci-fi
 scipy
 screencast
 scrollable
@@ -9652,6 +9695,7 @@ sed
 seealso
 segfault
 seleniumhq
+self-esteem
 selinux
 semaphores
 semicolons
@@ -9668,6 +9712,7 @@ serializes
 serializing
 serverside
 sess
+set-up
 setuptools
 sftp
 shallowrenderer
@@ -9675,6 +9720,7 @@ sharding
 shimmable
 shm
 shmsize
+short-term
 shortcode
 shouldcomponentupdate
 shutil
@@ -9682,6 +9728,8 @@ sidebars
 sidecars
 sidekiq
 sighashtype
+sign-in
+sign-up
 sigs
 sindresorhus
 sitemap
@@ -9721,6 +9769,8 @@ stacktrace
 stacktraces
 staleness
 standups
+start-up
+start-ups
 startswith
 statefulset
 statsd
@@ -9791,6 +9841,8 @@ syscall
 sysconfig
 sysctl
 systemctl
+t-shirt
+t-shirts
 tabindex
 tanh
 tbody
@@ -9809,6 +9861,7 @@ tfs
 tgz
 theuni
 thinpooldev
+thirty-five
 throwable
 tidb
 tidyverse
@@ -9861,12 +9914,15 @@ tsx
 ttf
 tui
 twbs
+twenty-five
+twenty-one
 twilio
 txid
 txids
 txn
 txouts
 txs
+type-c
 typeahead
 typecheck
 typechecking
@@ -9876,6 +9932,7 @@ typename
 typeof
 typescriptlang
 typings
+u-turn
 uart
 uci
 udacity
@@ -9923,10 +9980,12 @@ unstyled
 unsubscribing
 untracked
 unversioned
+up-to-date
 updatable
 updater
 upperdir
 urlencoded
+usb-c
 usecase
 usecases
 usepackage
@@ -10003,18 +10062,23 @@ webroot
 webserver
 websocket
 webui
+well-known
 westus
 whatwg
 whenry
 whitelisted
 whitelisting
 whoami
+wi-fi
+wi-fi's
 windowing
 wix
 wrt
 wsgi
 wsl
 wwwroot
+x-ray
+x-rays
 xaml
 xcodeproj
 xcrun
@@ -10030,6 +10094,7 @@ xtype
 xyz
 yarnpkg
 yaw
+year-old
 yii
 yiisoft
 yourdomain

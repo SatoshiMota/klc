@@ -108,6 +108,7 @@
   "row_original": "Asl matn",
   "row_original_picks": "Asl matn: shubhali so'zlar sariq bilan belgilangan",
   "row_plus": "{label} + {list}",
+  "row_translit": "Lotin harflaridan → {lang}",
   "row_with_caps": "CapsLock hisobga olingan",
   "settings_done": "Tayyor",
   "settings_hint": "Sinab ko'rish uchun uslubga kursorni olib boring, bosish tanlaydi. Masshtab: {keys}.",

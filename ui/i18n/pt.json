@@ -108,6 +108,7 @@
   "row_original": "Original",
   "row_original_picks": "Original: palavras duvidosas marcadas em amarelo",
   "row_plus": "{label} + {list}",
+  "row_translit": "Transliteração → {lang}",
   "row_with_caps": "Com CapsLock",
   "settings_done": "Pronto",
   "settings_hint": "Passe o cursor sobre um estilo para experimentá-lo, um clique o escolhe. Tamanho: {keys}.",

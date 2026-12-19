@@ -108,6 +108,7 @@
   "row_original": "ต้นฉบับ",
   "row_original_picks": "ต้นฉบับ: คำที่น่าสงสัยเน้นสีเหลือง",
   "row_plus": "{label} + {list}",
+  "row_translit": "จากอักษรละติน → {lang}",
   "row_with_caps": "มี CapsLock",
   "settings_done": "เสร็จ",
   "settings_hint": "วางเมาส์บนสไตล์เพื่อลองดู คลิกเพื่อเลือก ขนาด: {keys}",

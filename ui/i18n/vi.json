@@ -108,6 +108,7 @@
   "row_original": "Bản gốc",
   "row_original_picks": "Bản gốc: từ đáng ngờ được tô vàng",
   "row_plus": "{label} + {list}",
+  "row_translit": "Từ chữ Latinh → {lang}",
   "row_with_caps": "Có CapsLock",
   "settings_done": "Xong",
   "settings_hint": "Di chuột lên một kiểu để thử, nhấp để chọn. Kích thước: {keys}.",

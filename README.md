@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="ui/klc.svg" width="88" alt="">
+<img src="ui/klc.svg" width="96" alt="">
 
 # KLC
 
@@ -9,38 +9,48 @@ Fixes text typed in the wrong keyboard layout, typos and missing accents.<br>
 
 [![Latest release](https://img.shields.io/github/v/release/SatoshiMota/klc?label=release&color=1f5fd6)](https://github.com/SatoshiMota/klc/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/SatoshiMota/klc/total?color=1f5fd6)](https://github.com/SatoshiMota/klc/releases)
+[![AUR](https://img.shields.io/aur/version/klc?label=AUR&color=1f5fd6)](https://aur.archlinux.org/packages/klc)
 [![License: MIT](https://img.shields.io/badge/license-MIT-1f5fd6)](LICENSE)
+
+**English** · [Русский](README.ru.md)
+
+<img src="https://raw.githubusercontent.com/SatoshiMota/klc/media/klc-demo-en.webp" width="880" alt="A chat message typed in the wrong layout is copied, KLC opens with the fixed text, Enter copies it, and the message is pasted and sent. Then the same with German typed without umlauts.">
 
 </div>
 
-Copy the text, press the hotkey, check the result, press Enter. The fixed text is now in the clipboard.
+Copy the text, press the hotkey, check the result, press <kbd>Enter</kbd>. The fixed text is now in the clipboard.
 
-| You typed | You get |
-|---|---|
-| `ghbdtn? z pfrjyxbk jnxtn` | привет, я закончил отчет |
-| `Vielen Dank f[r die Gr[-e` | Vielen Dank für die Grüße |
-| `Vieejt Nam` | Việt Nam |
-| `руддщ` | hello |
+| You typed | You get | |
+|---|---|---|
+| `ghbdtn? rfr ltkf` | привет, как дела | Russian typed with the English layout on |
+| `руддщ цщкдв` | hello world | English typed with the Russian layout on |
+| `z ytpyf. xnj ltkfnm` | я не знаю, что делать | layout, spelling and a comma at once |
+| `Vielen Dank f[r die Gr[-e` | Vielen Dank für die Grüße | German typed on an English keyboard |
+| `Zolta lodz` | Żółta łódź | Polish without its letters |
+| `Vieejt Nam` | Việt Nam | Vietnamese Telex without a Vietnamese keyboard |
+| `akuo` | שלום | Hebrew typed with the English layout on |
+| `privet, kak dela` | unchanged, and one row down: привет, как дела | Russian written in Latin letters on purpose; the same for Ukrainian, Bulgarian, Uzbek and Greeklish |
 
-Demos: German typed on an English keyboard, then Russian.
+The hotkey is <kbd>Win</kbd>+<kbd>C</kbd> on Windows, <kbd>Super</kbd>+<kbd>C</kbd> on Linux and <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd> on a Mac. KLC doesn't switch layouts while you type: it fixes only the text you give it, and the clipboard changes only when you press Enter or Copy.
 
-<img src="https://raw.githubusercontent.com/SatoshiMota/klc/media/klc-demo-en.webp" width="880" alt="KLC demo: German typed on an English keyboard is fixed, marked words show their options, capital letters are added with a click, window styles are tried in Settings">
+## Install
 
-<img src="https://raw.githubusercontent.com/SatoshiMota/klc/media/klc-demo-ru.webp" width="880" alt="KLC demo in Russian: Russian typed in the English layout is fixed, commas are added, capital letters are added all at once, window styles are tried in Settings">
+### Windows 10 and 11
 
-## Windows 10 and 11
-
-Open PowerShell (Win+X, then Terminal) and paste:
+Open PowerShell (<kbd>Win</kbd>+<kbd>X</kbd>, then Terminal) and paste:
 
 ```powershell
 irm https://github.com/SatoshiMota/klc/releases/latest/download/KLC-windows-install.ps1 | iex
 ```
 
+<details>
+<summary>SmartScreen, hotkey, updates, files, uninstall</summary>
+
 The script downloads the installer and opens it; click through. Installed this way, KLC gets no SmartScreen warning. If you download `KLC-windows-x64-setup.exe` from the [latest release](https://github.com/SatoshiMota/klc/releases/latest) yourself, SmartScreen says "Windows protected your PC": click More info, then Run anyway. The installer is unsigned because a certificate costs money every year, so if Smart App Control is on in Windows 11, KLC will not run.
 
 KLC installs into your profile without admin rights, services or drivers, and adds Start and desktop shortcuts, a tray icon and autostart. It needs an x64 processor. Windows 11 on ARM runs it through emulation, Windows 10 on ARM can't.
 
-Hotkey: Win+C. To change it, put one line such as `Ctrl+Alt+K` into `%APPDATA%\KLC\hotkey.txt`, then choose Exit in the tray menu and start KLC again.
+Hotkey: Win+C. To change it, put one line such as `Ctrl+Alt+K` into `%APPDATA%\KLC\hotkey.txt`, then choose Quit in the tray menu and start KLC again.
 
 Updates: Settings show a new version with an Install update button. The installer runs silently and keeps your settings, autostart and shortcuts.
 
@@ -48,7 +58,9 @@ Files: settings in `%APPDATA%\KLC`, the unpacked language in `%LOCALAPPDATA%\KLC
 
 Uninstall: Settings, Apps, KLC, Uninstall. To remove everything, also delete `%APPDATA%\KLC`.
 
-## Linux
+</details>
+
+### Linux
 
 Arch, Manjaro, EndeavourOS, CachyOS (AUR):
 
@@ -62,6 +74,9 @@ Debian 12+, Ubuntu 23.04+, Mint 22+:
 curl -fL -o /tmp/KLC-linux.deb https://github.com/SatoshiMota/klc/releases/latest/download/KLC-linux.deb
 sudo apt install /tmp/KLC-linux.deb
 ```
+
+<details>
+<summary>Fedora, openSUSE, AppImage, hotkey, updates, uninstall</summary>
 
 Fedora:
 
@@ -95,13 +110,18 @@ Files: `~/.local/share/klc`.
 
 Uninstall: `sudo pacman -R klc`, `sudo apt remove klc`, `sudo dnf remove klc` or `sudo zypper remove klc`. For the AppImage, delete the file and `~/.local/share/applications/klc.qml.desktop`. KDE removes the Super+C entry by itself; on other desktops it stays in the keyboard settings, delete it there. To remove everything, also delete `~/.local/share/klc`.
 
-## macOS 13.5 or later
+</details>
 
-Apple Silicon or Intel. Open Terminal (Cmd+Space, type Terminal) and paste:
+### macOS 13.5 or later
+
+Apple Silicon or Intel. Open Terminal (<kbd>⌘</kbd>+<kbd>Space</kbd>, type Terminal) and paste:
 
 ```sh
 curl -fsSL https://github.com/SatoshiMota/klc/releases/latest/download/KLC-macos-install.sh | sh
 ```
+
+<details>
+<summary>Why only this way, hotkey, updates, uninstall</summary>
 
 The script picks the build for your processor, puts KLC.app into Applications and turns on the hotkey. There is nothing to click. Install KLC only this way: the app isn't signed with a paid Apple developer account, and macOS calls such an app "damaged" when it comes from a browser. A file downloaded with `curl` isn't blocked.
 
@@ -115,21 +135,27 @@ Uninstall: drag KLC.app from Applications to the Trash. Within a minute KLC remo
 
 I don't have a Mac, and macOS may only run on Apple hardware, so I can't test it in a virtual machine either. Every release is installed and started automatically on a GitHub Mac, but nobody uses the macOS version every day. If something breaks, please [open an issue](https://github.com/SatoshiMota/klc/issues).
 
+</details>
+
 ## Using KLC
 
-The window shows the original and the fixed variants. The clipboard changes only on Enter or the Copy button. If the clipboard is empty, the window opens with a field to type into.
+The window shows the original and the fixed variants. If the clipboard is empty, it opens with a field to type into.
 
 | Key | Action |
 |---|---|
-| Enter | copy and close |
-| ↑ ↓ | choose a variant |
-| Tab | edit the text by hand |
-| Alt+↓ | next marked word |
-| Esc | close without changes |
+| <kbd>Enter</kbd> | copy and close |
+| <kbd>↑</kbd> <kbd>↓</kbd> | choose a variant |
+| <kbd>Tab</kbd> | edit the text by hand |
+| <kbd>Alt</kbd>+<kbd>↓</kbd> | next marked word |
+| <kbd>Esc</kbd> | close without changes |
 
-KLC marks the words it isn't sure about. Click one to see the options; KLC remembers what you pick. Capital letters, colloquial spellings and ambiguous words are only suggested, never changed on their own. Click the first word of a sentence that starts with a small letter, and the list offers to capitalize all sentence starts at once (and later to undo it).
+Green words were fixed, yellow ones are KLC's guesses. Click any of them to see the options; KLC remembers what you pick. Capital letters, colloquial spellings and ambiguous words are only suggested, never changed on their own. Click the first word of a sentence that starts with a small letter, and the list offers to capitalize all sentence starts at once (and later to undo it).
 
-Settings hold the window size (also Ctrl+plus, Ctrl+minus, Ctrl+0), the layout language, the interface language (34 languages) and 18 window styles: point at a style to try it, click to keep it.
+<p align="center"><img src="https://raw.githubusercontent.com/SatoshiMota/klc/media/klc-demo-options-en.webp" width="760" alt="A yellow word shows its options and gelsen becomes gelesen; then the first word of a sentence offers to capitalize all sentence starts at once"></p>
+
+Settings hold the window size (also <kbd>Ctrl</kbd>+<kbd>+</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd>, <kbd>Ctrl</kbd>+<kbd>0</kbd>), the layout language, the interface language (34 languages) and 18 window styles: point at a style to try it, click to keep it.
+
+<p align="center"><img src="https://raw.githubusercontent.com/SatoshiMota/klc/media/klc-demo-styles.webp" width="760" alt="The same fix in nine of the 18 window styles"></p>
 
 The layout language is the one you type in besides English. It follows the interface language, which follows the system. If your system is in English or in a language KLC doesn't have, the first window opens Settings so you can pick one. All 46 languages ship inside KLC; nothing is downloaded.
 
@@ -137,22 +163,22 @@ The layout language is the one you type in besides English. It follows the inter
 
 | Language | Wrong layout | Typos | Also |
 |---|---|---|---|
-| Russian | yes | fixed | commas, «не» with verbs, -тся/-ться, common mistakes |
-| Ukrainian | yes | fixed | missing apostrophe (п'ять) |
+| Russian | yes | fixed | commas, «не» with verbs, -тся/-ться, common mistakes; text in Latin letters is left alone and gets a Cyrillic row (privet → привет) |
+| Ukrainian | yes | fixed | missing apostrophe (п'ять); text in Latin letters is left alone and gets a Cyrillic row (pryvit → привіт) |
 | Belarusian | yes | fixed | ў, apostrophe |
-| Bulgarian | yes, phonetic and BDS | fixed | |
+| Bulgarian | yes, phonetic and BDS | fixed | text in Latin letters is left alone and gets a Cyrillic row (blagodarya → благодаря) |
 | Serbian | yes | fixed | Cyrillic result plus a Latin-script row |
 | Macedonian | yes | fixed | |
-| Kazakh, Kyrgyz, Tajik, Uzbek (Cyrillic), Tatar, Bashkir, Chuvash | yes | local letters typed as Russian ones (қ → к) and swapped letters; the rest is highlighted | |
+| Kazakh, Kyrgyz, Tajik, Uzbek (Cyrillic), Tatar, Bashkir, Chuvash | yes | local letters typed as Russian ones (қ → к) and swapped letters; the rest is highlighted | Uzbek in Latin letters is left alone and gets a Cyrillic row (havo → ҳаво) |
 | Mongolian (Cyrillic) | yes | fixed | |
-| Greek | yes, accents via «;» | fixed | |
+| Greek | yes, accents via «;» | fixed | missing accents (καλημερα → καλημέρα), final ς (κόσμοσ → κόσμος); Greeklish is left alone and gets a Greek row (8a pame → θα πάμε) |
 | Armenian | yes, Eastern and Western | highlighted (swapped and doubled letters are fixed) | |
 | Georgian | yes | highlighted (swapped and doubled letters are fixed) | |
-| Hebrew | yes | highlighted (final letters ך ם ן ף ץ are fixed) | |
+| Hebrew | yes | highlighted (final letters ך ם ן ץ are fixed: שלומ → שלום) | |
 | Arabic, Persian, Urdu, Pashto, Kurdish (Sorani), Uyghur | yes | highlighted (swapped and doubled letters are fixed) | |
 | Thai, Khmer, Lao, Burmese | yes | no | |
 | German, French, Spanish, Portuguese, Italian | yes (QWERTZ, AZERTY and national layouts) | fixed | missing accents (Grusse → Grüße) |
-| Polish, Czech, Slovak, Hungarian, Romanian, Croatian, Slovenian, Lithuanian, Latvian, Estonian, Turkish, Azerbaijani | yes | fixed | missing accents and special letters |
+| Polish, Czech, Slovak, Hungarian, Romanian, Croatian, Slovenian, Lithuanian, Latvian, Estonian, Turkish, Azerbaijani | yes | fixed | missing accents and special letters, Turkish İ and ı (Isik → Işık, Iyi → İyi) |
 | Vietnamese | yes | highlighted | Telex typed without a Vietnamese keyboard (Vieejt → Việt), text typed with no tone marks at all (Toi khong biet → Tôi không biết) |
 
 Where typos are only highlighted, a wrong fix is too likely, and a wrong fix is worse than none. For the same reason, outside Russian and Ukrainian KLC highlights a change that touches only the last letters of a word instead of making it: that is more often another form of the same word than a typo. A missing accent is restored on its own only when one spelling is far more common than the others or, in text typed with no accents at all, when the neighbouring words point to one spelling (esta casa, está en casa); otherwise the word is highlighted with the choices.
@@ -172,7 +198,7 @@ You need Linux (Arch, Debian/Ubuntu, Fedora or a derivative) and node 18+. The W
 ```sh
 node klc.js                    # open the window without installing (needs qml from Qt 6)
 node klc.js --build            # Windows + Linux + macOS
-node klc.js --build video      # Record the 2 demo videos
+node klc.js --build video      # the demo pictures from this page
 node klc.js --build Windows    # One: Windows / Linux / macOS
 node klc.js --build langs      # compress edited langs/<code>.txt into langs/<code>.txt.br
 ```
@@ -183,7 +209,7 @@ Missing tools (curl, 7z, rsvg-convert, rpmbuild, mksquashfs; for the video also 
 
 `--build langs` compresses every changed `langs/<code>.txt` and updates `langs/index.json`. The plain `.txt` files (462 MB) aren't in the repository; when one sits next to its `.txt.br`, `node klc.js` reads it directly. A language file is plain text: unpack it with `brotli -d ru.txt.br` and open it in any editor. It starts with a description and a table of contents, followed by word lists with frequencies, word forms, the keyboard layout and the rules.
 
-`--build video` records both demos on a virtual screen with the KLC from this folder, in a few minutes, into `build/media/`. The animations at the top of this page come from the `media` branch, which holds only the latest pair.
+`--build video` films the KLC from this folder on a virtual screen, in a few minutes, into `build/media/`: the chat demo and the marked-word demo in English and Russian and the window styles. The pictures on this page come from the `media` branch, which holds only the latest set.
 
 All the code is in `klc.js`, the window in `ui/` (Qt Quick), the build in `pkg/build.js`. The Windows, macOS and AppImage versions carry their own node and Qt; the Linux packages use the system's.
 

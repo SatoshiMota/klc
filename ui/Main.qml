@@ -1416,7 +1416,7 @@ ApplicationWindow {
     function videoPlace() {
         if (video <= 0) return
         x = Math.round((Screen.width - width) / 2)
-        y = video + Math.max(16, Math.round((Screen.height - video - height) / 2))
+        y = Math.max(8, Math.round((Screen.height - video - height) / 2))
     }
 
     function videoMap(item, out) {
@@ -1434,7 +1434,10 @@ ApplicationWindow {
         interval: 200
         onTriggered: {
             var out = win.videoMap(win.contentItem, { window: [0, 0, win.width, win.height] })
-            if (chooserLoader.item && chooserLoader.item.opened) win.videoMap(chooserLoader.item.contentItem, out)
+            if (chooserLoader.item && chooserLoader.item.opened) {
+                win.videoMap(chooserLoader.item.contentItem, out)
+                out.alts = chooserLoader.item.alts
+            }
             out.marks = win.segs.map(function (s) {
                 var p = editor.mapToItem(null, s.x1, s.y)
                 var mk = win.live[s.m]
@@ -1966,18 +1969,22 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     spacing: 12
 
-                    SelText {
+                    Item {
                         Layout.fillWidth: true
-                        sel: selection
-                        order: 10
-                        visible: win.note !== ''
-                        color: theme.muted
-                        font.family: theme.uiFont
-                        font.weight: theme.uiWeight
-                        font.pointSize: theme.uiSize
-                        text: win.note
+                        implicitHeight: win.note !== '' ? noteText.implicitHeight : 0
+                        SelText {
+                            id: noteText
+                            width: parent.width
+                            sel: selection
+                            order: 10
+                            visible: win.note !== ''
+                            color: theme.muted
+                            font.family: theme.uiFont
+                            font.weight: theme.uiWeight
+                            font.pointSize: theme.uiSize
+                            text: win.note
+                        }
                     }
-                    Item { Layout.fillWidth: true; visible: win.note === '' }
                     Item {
                         visible: win.loading
                         Layout.preferredWidth: 120

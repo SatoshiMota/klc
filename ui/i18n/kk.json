@@ -108,6 +108,7 @@
   "row_original": "Түпнұсқа",
   "row_original_picks": "Түпнұсқа: күмәнді сөздер сарымен белгіленген",
   "row_plus": "{label} + {list}",
+  "row_translit": "Латын әріптерінен → {lang}",
   "row_with_caps": "CapsLock есепке алынып",
   "settings_done": "Дайын",
   "settings_hint": "Көріп шығу үшін стильге меңзеңіз, басу таңдайды. Масштаб: {keys}.",

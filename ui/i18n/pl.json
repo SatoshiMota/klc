@@ -108,6 +108,7 @@
   "row_original": "Oryginał",
   "row_original_picks": "Oryginał: wątpliwe słowa zaznaczone na żółto",
   "row_plus": "{label} + {list}",
+  "row_translit": "Transliteracja → {lang}",
   "row_with_caps": "Z CapsLock",
   "settings_done": "Gotowe",
   "settings_hint": "Najedź na styl, aby go wypróbować, kliknięcie go wybiera. Rozmiar: {keys}.",

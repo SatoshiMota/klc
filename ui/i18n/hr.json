@@ -108,6 +108,7 @@
   "row_original": "Izvornik",
   "row_original_picks": "Izvornik: sumnjive riječi označene su žuto",
   "row_plus": "{label} + {list}",
+  "row_translit": "S latinice → {lang}",
   "row_with_caps": "S CapsLockom",
   "settings_done": "Gotovo",
   "settings_hint": "Prijeđite mišem preko stila da ga isprobate, klik ga odabire. Veličina: {keys}.",

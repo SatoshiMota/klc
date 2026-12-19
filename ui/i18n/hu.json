@@ -108,6 +108,7 @@
   "row_original": "Eredeti",
   "row_original_picks": "Eredeti: a kétes szavak sárgával jelölve",
   "row_plus": "{label} + {list}",
+  "row_translit": "Latin betűkből → {lang}",
   "row_with_caps": "CapsLockkal",
   "settings_done": "Kész",
   "settings_hint": "Vigye az egeret egy stílusra a kipróbáláshoz, kattintással kiválasztja. Méret: {keys}.",

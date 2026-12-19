@@ -108,6 +108,7 @@
   "row_original": "Oriģināls",
   "row_original_picks": "Oriģināls: apšaubāmie vārdi iezīmēti dzeltenā krāsā",
   "row_plus": "{label} + {list}",
+  "row_translit": "No latīņu burtiem → {lang}",
   "row_with_caps": "Ar CapsLock",
   "settings_done": "Gatavs",
   "settings_hint": "Novietojiet kursoru virs stila, lai to izmēģinātu, klikšķis to izvēlas. Izmērs: {keys}.",

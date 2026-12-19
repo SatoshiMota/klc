@@ -108,6 +108,7 @@
   "row_original": "Original",
   "row_original_picks": "Original: fragliche Wörter gelb markiert",
   "row_plus": "{label} + {list}",
+  "row_translit": "Lateinische Umschrift → {lang}",
   "row_with_caps": "Mit CapsLock",
   "settings_done": "Fertig",
   "settings_hint": "Zeige auf einen Stil, um ihn auszuprobieren, ein Klick wählt ihn aus. Größe: {keys}.",

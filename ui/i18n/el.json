@@ -108,6 +108,7 @@
   "row_original": "Πρωτότυπο",
   "row_original_picks": "Πρωτότυπο: οι αμφίβολες λέξεις σημειώθηκαν με κίτρινο",
   "row_plus": "{label} + {list}",
+  "row_translit": "Από λατινικά → {lang}",
   "row_with_caps": "Με CapsLock",
   "settings_done": "Τέλος",
   "settings_hint": "Περάστε πάνω από ένα στυλ για να το δοκιμάσετε, το κλικ επιλέγει. Μέγεθος: {keys}.",

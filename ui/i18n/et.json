@@ -108,6 +108,7 @@
   "row_original": "Originaal",
   "row_original_picks": "Originaal: kahtlased sõnad on märgitud kollaselt",
   "row_plus": "{label} + {list}",
+  "row_translit": "Ladina tähtedest → {lang}",
   "row_with_caps": "CapsLockiga",
   "settings_done": "Valmis",
   "settings_hint": "Viige kursor stiilile, et seda proovida, klõps valib selle. Suurus: {keys}.",

@@ -108,6 +108,7 @@
   "row_original": "Izvirnik",
   "row_original_picks": "Izvirnik: dvomljive besede so označene rumeno",
   "row_plus": "{label} + {list}",
+  "row_translit": "Iz latinice → {lang}",
   "row_with_caps": "S CapsLockom",
   "settings_done": "Končano",
   "settings_hint": "Z miško pojdite nad slog, da ga preizkusite, klik ga izbere. Velikost: {keys}.",

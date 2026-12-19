@@ -108,6 +108,7 @@
   "row_original": "اصل",
   "row_original_picks": "اصل: مشکوک الفاظ پیلے رنگ سے نشان زد ہیں",
   "row_plus": "{label} + {list}",
+  "row_translit": "لاطینی حروف سے → {lang}",
   "row_with_caps": "CapsLock کے ساتھ",
   "settings_done": "مکمل",
   "settings_hint": "آزمانے کے لیے اسٹائل پر ماؤس لائیں، کلک سے منتخب ہوتا ہے۔ سائز: {keys}۔",

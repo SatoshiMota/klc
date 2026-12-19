@@ -108,6 +108,7 @@
   "row_original": "Originalas",
   "row_original_picks": "Originalas: abejotini žodžiai pažymėti geltonai",
   "row_plus": "{label} + {list}",
+  "row_translit": "Iš lotyniškų raidžių → {lang}",
   "row_with_caps": "Su CapsLock",
   "settings_done": "Baigta",
   "settings_hint": "Užveskite žymeklį ant stiliaus, kad išbandytumėte, spustelėjimas jį pasirenka. Dydis: {keys}.",

@@ -108,6 +108,7 @@
   "row_original": "Original",
   "row_original_picks": "Original : mots douteux surlignés en jaune",
   "row_plus": "{label} + {list}",
+  "row_translit": "Translittération → {lang}",
   "row_with_caps": "Avec CapsLock",
   "settings_done": "Terminé",
   "settings_hint": "Survolez un style pour l'essayer, un clic le choisit. Taille : {keys}.",
