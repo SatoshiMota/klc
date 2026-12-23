@@ -4,7 +4,7 @@
 
 # KLC
 
-Fixes text typed in the wrong keyboard layout, typos and missing accents.<br>
+Fixes text typed in the wrong keyboard layout, typos, commas and missing accents.<br>
 46 languages, each paired with English. Works offline. Windows, Linux, macOS.
 
 [![Latest release](https://img.shields.io/github/v/release/SatoshiMota/klc?label=release&color=1f5fd6)](https://github.com/SatoshiMota/klc/releases/latest)
@@ -28,6 +28,7 @@ Copy the text, press the hotkey, check the result, press <kbd>Enter</kbd>. The f
 | `Vielen Dank f[r die Gr[-e` | Vielen Dank für die Grüße | German typed on an English keyboard |
 | `Zolta lodz` | Żółta łódź | Polish without its letters |
 | `Vieejt Nam` | Việt Nam | Vietnamese Telex without a Vietnamese keyboard |
+| `+C'omo est'as_` | ¿Cómo estás? | Spanish typed with the English layout on |
 | `akuo` | שלום | Hebrew typed with the English layout on |
 | `privet, kak dela` | unchanged, and one row down: привет, как дела | Russian written in Latin letters on purpose; the same for Ukrainian, Bulgarian, Uzbek and Greeklish |
 
@@ -163,25 +164,29 @@ The layout language is the one you type in besides English. It follows the inter
 
 | Language | Wrong layout | Typos | Also |
 |---|---|---|---|
-| Russian | yes | fixed | commas, «не» with verbs, -тся/-ться, common mistakes; text in Latin letters is left alone and gets a Cyrillic row (privet → привет) |
-| Ukrainian | yes | fixed | missing apostrophe (п'ять); text in Latin letters is left alone and gets a Cyrillic row (pryvit → привіт) |
-| Belarusian | yes | fixed | ў, apostrophe |
-| Bulgarian | yes, phonetic and BDS | fixed | text in Latin letters is left alone and gets a Cyrillic row (blagodarya → благодаря) |
-| Serbian | yes | fixed | Cyrillic result plus a Latin-script row |
-| Macedonian | yes | fixed | |
+| Russian | yes | fixed | commas, words apart, together or with a hyphen (соц сети → соцсети), «не» and «ни», -тся/-ться, words that sound alike (компания/кампания), common mistakes in phrases; text in Latin letters is left alone and gets a Cyrillic row (privet → привет) |
+| Ukrainian | yes | fixed | commas, missing apostrophe (п'ять) and hyphens (будь-який), common mistakes (самий кращий → найкращий); text in Latin letters is left alone and gets a Cyrillic row (pryvit → привіт) |
+| Belarusian | yes | fixed | commas, ў, apostrophe, hyphens (па-беларуску) |
+| Bulgarian | yes, phonetic and BDS | fixed | commas, common mistakes (незнам → не знам); text in Latin letters is left alone and gets a Cyrillic row (blagodarya → благодаря) |
+| Serbian | yes | fixed | commas, common mistakes (немогу → не могу), missing accents in Latin letters (vec → već); Cyrillic result plus a Latin-script row |
+| Macedonian | yes | fixed | commas, common mistakes (неможам → не можам) |
 | Kazakh, Kyrgyz, Tajik, Uzbek (Cyrillic), Tatar, Bashkir, Chuvash | yes | local letters typed as Russian ones (қ → к) and swapped letters; the rest is highlighted | Uzbek in Latin letters is left alone and gets a Cyrillic row (havo → ҳаво) |
 | Mongolian (Cyrillic) | yes | fixed | |
-| Greek | yes, accents via «;» | fixed | missing accents (καλημερα → καλημέρα), final ς (κόσμοσ → κόσμος); Greeklish is left alone and gets a Greek row (8a pame → θα πάμε) |
+| Greek | yes, accents via «;» | fixed | missing accents (καλημερα → καλημέρα), final ς (κόσμοσ → κόσμος), common mistakes (ότι θες → ό,τι θες); Greeklish is left alone and gets a Greek row (8a pame → θα πάμε) |
 | Armenian | yes, Eastern and Western | highlighted (swapped and doubled letters are fixed) | |
 | Georgian | yes | highlighted (swapped and doubled letters are fixed) | |
 | Hebrew | yes | highlighted (final letters ך ם ן ץ are fixed: שלומ → שלום) | |
-| Arabic, Persian, Urdu, Pashto, Kurdish (Sorani), Uyghur | yes | highlighted (swapped and doubled letters are fixed) | |
+| Arabic, Persian, Urdu, Pashto, Kurdish (Sorani), Uyghur | yes | highlighted (swapped and doubled letters are fixed) | Arabic: common mistakes are fixed (لاكن → لكن, إستخدام → استخدام); Persian: the half-space (می خواهم → می‌خواهم) |
 | Thai, Khmer, Lao, Burmese | yes | no | |
-| German, French, Spanish, Portuguese, Italian | yes (QWERTZ, AZERTY and national layouts) | fixed | missing accents (Grusse → Grüße) |
-| Polish, Czech, Slovak, Hungarian, Romanian, Croatian, Slovenian, Lithuanian, Latvian, Estonian, Turkish, Azerbaijani | yes | fixed | missing accents and special letters, Turkish İ and ı (Isik → Işık, Iyi → İyi) |
-| Vietnamese | yes | highlighted | Telex typed without a Vietnamese keyboard (Vieejt → Việt), text typed with no tone marks at all (Toi khong biet → Tôi không biết) |
+| German, French, Spanish, Portuguese, Italian | yes (QWERTZ, AZERTY and the layouts of Belgium, Switzerland, Canada, Latin America and Brazil), with dead keys (est'a → está, for[et → forêt) | fixed | commas, missing accents (Grusse → Grüße), words that sound alike (das/dass, a/à, hai/ai), German nouns with a small letter, hyphens and split words (ce jour là → ce jour-là), common mistakes (qual'è → qual è) |
+| Polish, Czech, Slovak, Hungarian, Romanian, Croatian, Slovenian, Lithuanian, Latvian, Estonian, Turkish, Azerbaijani | yes, with dead keys (Czech te+d → teď) | fixed | commas except in Turkish and Azerbaijani, missing accents and special letters, Turkish İ and ı (Isik → Işık, Iyi → İyi), common mistakes except in Lithuanian, Latvian and Estonian (napewno → na pewno, herşey → her şey) |
+| Vietnamese | yes | highlighted | Telex and VNI typed without a Vietnamese keyboard (Vieejt, Vie65t → Việt), text typed with no tone marks at all (Toi khong biet → Tôi không biết) |
 
-Where typos are only highlighted, a wrong fix is too likely, and a wrong fix is worse than none. For the same reason, outside Russian and Ukrainian KLC highlights a change that touches only the last letters of a word instead of making it: that is more often another form of the same word than a typo. A missing accent is restored on its own only when one spelling is far more common than the others or, in text typed with no accents at all, when the neighbouring words point to one spelling (esta casa, está en casa); otherwise the word is highlighted with the choices.
+English is checked in every pair: typos, apostrophes (dont → don't), commas, a/an, their/there, common mistakes of learners (he dont know → he doesn't know).
+
+KLC adds a comma only when it is sure. In news it finds about half of the missing commas in Ukrainian, Czech, Slovak, Slovenian, Latvian and Estonian, a quarter in German, and only a few percent in English, French, Italian and Spanish, where commas depend more on the writer.
+
+Where typos are only highlighted, a wrong fix is too likely, and a wrong fix is worse than none. For the same reason, outside Russian and Ukrainian KLC highlights a change that touches only the last letters of a word instead of making it: that is more often another form of the same word than a typo. Letters that sound alike are the exception (Spanish nuebo → nuevo, Czech jazik → jazyk). A missing accent is restored on its own only when one spelling is far more common than the others or, in text typed with no accents at all, when the neighbouring words point to one spelling (esta casa, está en casa); otherwise the word is highlighted with the choices.
 
 ## Privacy
 
@@ -189,7 +194,7 @@ KLC doesn't send or store your text. The window talks to the engine only inside 
 
 Online, KLC only checks for updates: every 3 days, or when you press Check for updates in Settings, it asks GitHub for the latest release and sends nothing else. A downloaded update is checked against the release's `SHA256SUMS` before it is installed. To turn the check off, put `{"off": true}` into `update.json` in the settings folder. KLC uses `HTTPS_PROXY` (or `ALL_PROXY`) and `NO_PROXY` from the environment.
 
-The settings folder holds your settings, the word variants you picked (`learned.json`) and a log without any text (`debug.log`). All languages are compressed inside KLC (81 MB). The one you use is unpacked once (0.5 to 55 MB) and replaced when you pick another language or install a version with a newer dictionary.
+The settings folder holds your settings, the word variants you picked (`learned.json`) and a log without any text (`debug.log`). All languages are compressed inside KLC (102 MB). The one you use is unpacked once (1 to 67 MB) and replaced when you pick another language or install a version with a newer dictionary.
 
 ## Build
 
@@ -207,7 +212,7 @@ The results go to `build/`: `KLC-windows-x64-setup.exe`, `KLC-windows-install.ps
 
 Missing tools (curl, 7z, rsvg-convert, rpmbuild, mksquashfs; for the video also Xvfb, xdotool, xclip, xsetroot, ffmpeg) are installed for the build and removed afterwards; sudo asks for the password once. Zig, NSIS, Qt, node, the AppImage runtime and a few X11 libraries from old Debian packages are downloaded into `~/.cache/klc-build` without installing; you can delete that folder.
 
-`--build langs` compresses every changed `langs/<code>.txt` and updates `langs/index.json`. The plain `.txt` files (462 MB) aren't in the repository; when one sits next to its `.txt.br`, `node klc.js` reads it directly. A language file is plain text: unpack it with `brotli -d ru.txt.br` and open it in any editor. It starts with a description and a table of contents, followed by word lists with frequencies, word forms, the keyboard layout and the rules.
+`--build langs` compresses every changed `langs/<code>.txt` and updates `langs/index.json`. The plain `.txt` files (540 MB) aren't in the repository; when one sits next to its `.txt.br`, `node klc.js` reads it directly. A language file is plain text: unpack it with `brotli -d ru.txt.br` and open it in any editor. It starts with a description and a table of contents, followed by word lists with frequencies, word forms, the keyboard layout and the rules.
 
 `--build video` films the KLC from this folder on a virtual screen, in a few minutes, into `build/media/`: the chat demo and the marked-word demo in English and Russian and the window styles. The pictures on this page come from the `media` branch, which holds only the latest set.
 

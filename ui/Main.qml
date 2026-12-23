@@ -1939,8 +1939,12 @@ ApplicationWindow {
         onLoaded: {
             item.widthChanged.connect(win.placeChooser)
             item.heightChanged.connect(win.placeChooser)
-            item.opened.connect(win.placeChooser)
         }
+    }
+
+    Connections {
+        target: chooserLoader.item
+        function onOpened() { win.placeChooser() }
     }
 
     Item {
@@ -2013,6 +2017,7 @@ ApplicationWindow {
                         th: theme
                         compact: true
                         label: win.t('btn_settings') + (win.galleryOpen ? (win.rtl ? ' ◂' : ' ▸') : '')
+                        spoken: win.t('btn_settings')
                         onClicked: win.openGallery()
                     }
                 }
@@ -2078,6 +2083,12 @@ ApplicationWindow {
                                     height: Math.round(Math.max(theme.base * 2.9, vlabel.implicitHeight + 14))
                                     radius: Math.max(0, Math.min(theme.radius, 14) - variants.pad + 2)
                                     color: on ? theme.rowSel : (vhover.hovered ? theme.hoverFill : 'transparent')
+                                    Accessible.role: Accessible.RadioButton
+                                    Accessible.name: vlabel.text + ', ' + win.preview(modelData)
+                                    Accessible.description: vstat.text
+                                    Accessible.checkable: true
+                                    Accessible.checked: on
+                                    Accessible.onPressAction: win.use(modelData)
 
                                     Item {
                                         id: radio

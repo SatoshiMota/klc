@@ -47,7 +47,7 @@ Item {
             spacing: 8
             visible: panel.count > 0
             Btn { th: theme; compact: true; label: '↑'; onClicked: win.stepMark(-1) }
-            Btn { th: theme; compact: true; label: '↓'; onClicked: win.stepMark(1) }
+            Btn { th: theme; compact: true; label: '↓'; spoken: win.t('hint_next_mark'); onClicked: win.stepMark(1) }
         }
     }
 
@@ -75,6 +75,11 @@ Item {
             height: Math.round(Math.max(theme.base * 2.6, label.implicitHeight + 10))
             radius: Math.min(theme.radius, 8)
             color: on ? theme.rowSel : hover.hovered ? theme.hoverFill : 'transparent'
+            Accessible.role: Accessible.ListItem
+            Accessible.name: label.text + ', ' + num.text
+            Accessible.selectable: true
+            Accessible.selected: on
+            Accessible.onPressAction: win.goToMark(index)
 
             Rectangle {
                 id: tag

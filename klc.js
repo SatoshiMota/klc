@@ -247,7 +247,7 @@ function uiDir(dir) {
   return { buffer, list, has, sign, ok: () => fs.existsSync(path.join(dir, 'Main.qml')), file: dir };
 }
 
-const VERSION = '1.0.6';
+const VERSION = '1.0.7';
 const REPO = 'SatoshiMota/klc';
 const LANGS_DIR = path.join(__dirname, 'langs');
 const HOME_LANGS = process.platform === 'win32' ? path.join(path.dirname(places.cache), 'langs') : path.join(places.data, 'langs');
@@ -528,6 +528,25 @@ const store = (() => {
   return { buffer, text, list, has, sign, ok, missing, ready, dev, uiDir: dev ? '' : UI };
 })();
 
+function held(name, files, make) {
+  const file = path.join(places.cache, `${name}-${pairs.id()}.json`);
+  let sign = '';
+  try {
+    sign = `1 ${store.sign(files.filter(f => store.has(f)))}`;
+    const old = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (old.sign === sign) return old.value;
+  } catch {}
+  const value = make();
+  if (!sign) return value;
+  try {
+    const part = `${file}.${process.pid}.part`;
+    fs.mkdirSync(places.cache, { recursive: true });
+    fs.writeFileSync(part, JSON.stringify({ sign, value }));
+    fs.renameSync(part, file);
+  } catch {}
+  return value;
+}
+
 const pair = (() => {
   let data = null;
   let letters = null;
@@ -633,7 +652,7 @@ const layouts = (() => {
           const map = new Map();
           let longest = 1;
           src.forEach((ch, i) => {
-            if (!map.has(ch) || (/\p{L}/u.test(dst[i]) && !/\p{L}/u.test(map.get(ch)))) map.set(ch, dst[i]);
+            if (!map.has(ch) || (/^(?:(?!\p{Lm})\p{L})+$/u.test(dst[i]) && !/^(?:(?!\p{Lm})\p{L})+$/u.test(map.get(ch)))) map.set(ch, dst[i]);
             longest = Math.max(longest, [...ch].length);
           });
           tables[`${from}>${to}${name ? `#${name}` : ''}`] = { map, longest };
@@ -643,15 +662,26 @@ const layouts = (() => {
     return tables;
   }
 
+  const TONE = /[\u0300\u0301\u0303\u0309\u0323]/g;
+
+  function apart(text) {
+    return text.replace(/[^\x00-\x7f]/g, ch => {
+      const parts = ch.normalize('NFD');
+      const tone = parts.match(TONE);
+      return tone && parts.length > 1 ? parts.replace(TONE, '').normalize('NFC') + tone.join('') : ch;
+    });
+  }
+
   function convert(text, from, to, variant) {
     const all = tables || build();
+    if (from !== 'en' && pair.get().telex) text = apart(text);
     const table = all[`${from}>${to}${variant ? `#${variant}` : ''}`] || all[`${from}>${to}`];
     if (!table) throw new Error(`no table ${from}>${to}`);
     const { map, longest } = table;
     if (longest === 1) {
       let out = '';
       for (const ch of text) out += map.has(ch) ? map.get(ch) : ch;
-      return out;
+      return from === 'en' && pair.get().telex ? out.normalize('NFC') : out;
     }
     const chars = [...text];
     let out = '';
@@ -863,6 +893,51 @@ const lang = (() => {
     return m.words.get(word);
   }
 
+  const often = {};
+
+  function lettersOf(word) {
+    let mask = 0;
+    for (let i = 0; i < word.length; i++) mask |= 1 << (word.charCodeAt(i) & 31);
+    return mask;
+  }
+
+  function bits(x) {
+    let n = x - ((x >>> 1) & 0x55555555);
+    n = (n & 0x33333333) + ((n >>> 2) & 0x33333333);
+    return Math.imul((n + (n >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24;
+  }
+
+  function common(code, least) {
+    if (often[code]) return often[code];
+    const words = [];
+    for (const name of store.list(code)) {
+      if (!name.endsWith('.txt')) continue;
+      const buf = store.buffer(name);
+      for (let at = 0; at < buf.length;) {
+        let end = buf.indexOf(10, at);
+        if (end < 0) end = buf.length;
+        const cut = buf.indexOf(32, at);
+        if (cut > at && cut < end) {
+          if (Number(buf.toString('latin1', at, cut)) < least * 10) break;
+          for (const w of buf.toString('utf8', cut + 1, end).split(' ')) words.push(w);
+        }
+        at = end + 1;
+      }
+    }
+    const masks = Int32Array.from(words, lettersOf);
+    const near = word => {
+      const own = lettersOf(word);
+      const out = [];
+      for (let i = 0; i < words.length; i++) {
+        const gap = words[i].length - word.length;
+        if (gap <= 2 && gap >= -2 && bits(masks[i] ^ own) <= 4) out.push(words[i]);
+      }
+      return out;
+    };
+    often[code] = { words, near };
+    return often[code];
+  }
+
   function triLogProb(m, word) {
     const s = '^^' + word + '$';
     const { c3, ctx2, c2, ctx1, c1, total } = m.tri;
@@ -889,15 +964,18 @@ const lang = (() => {
 
   const extra = {};
 
-  function extraZ(code, word) {
+  function extraWords(code) {
     if (!extra[code]) {
-      extra[code] = new Set();
+      extra[code] = new Map();
       try {
-        for (const w of store.text(`extra_${code}.txt`).split('\n')) if (w) extra[code].add(w);
+        for (const line of store.text(`extra_${code}.txt`).split('\n')) if (line) extra[code].set(line.replace(/-$/, ''), line.endsWith('-'));
       } catch {}
     }
-    return extra[code].has(word) ? PARAMS.extraZipf : undefined;
+    return extra[code];
   }
+
+  const extraZ = (code, word) => (extraWords(code).has(word) ? PARAMS.extraZipf : undefined);
+  const seldom = (code, word) => extraWords(code).get(word) === true;
 
   function lookup(code, word) {
     if (code !== 'en' && code !== 'ru') word = pair.norm(code, word);
@@ -912,7 +990,7 @@ const lang = (() => {
     }
     if (code === 'en' && word.indexOf("'") > 0) {
       for (const suf of EN_SUFFIXES) {
-        if (word.endsWith(suf)) {
+        if (word.endsWith(suf) && !(suf === "'t" && !word.endsWith("n't")) && !(suf === "'m" && word !== "i'm")) {
           z = wordZ(m, code, word.slice(0, -suf.length));
           if (z !== undefined) return { z, penalty: 0.7 };
         }
@@ -934,19 +1012,20 @@ const lang = (() => {
     return word.length > 1 && word === word.toUpperCase() && word !== word.toLowerCase();
   }
 
-  function logProb(code, word) {
+  function logProb(code, word, bonus) {
     const m = model(code);
     const w = code !== 'en' && code !== 'ru' ? pair.norm(code, word.toLowerCase()) : word.toLowerCase();
     const caps = isAllCaps(word);
-    const key = caps ? w.toUpperCase() : w;
+    const rare = bonus !== undefined && seldom(code, w);
+    const key = (rare ? `${bonus}-` : '') + (caps ? w.toUpperCase() : w);
     const hit = m.memo.get(key);
     if (hit !== undefined) return hit;
-    const r = lookup(code, w);
+    const r = rare ? null : lookup(code, w);
     let lp;
     if (r && w.length === 1) lp = PARAMS.singleDict;
     else if (r) lp = LN10 * (PARAMS.slope * (r.z - 6) - 3) - r.penalty;
     else if (w.length === 1) lp = PARAMS.single;
-    else lp = (PARAMS[code] || PARAMS.ru).oov + triLogProb(m, w.replace(/'/g, '')) + (caps ? PARAMS.capsOov : 0);
+    else lp = (PARAMS[code] || PARAMS.ru).oov + triLogProb(m, w.replace(/'/g, '')) + (caps ? PARAMS.capsOov : 0) + (rare ? bonus : 0);
     if (m.memo.size > 200000) m.memo.clear();
     m.memo.set(key, lp);
     return lp;
@@ -956,24 +1035,47 @@ const lang = (() => {
     for (const code in cache) cache[code].memo.clear();
   }
 
-  const validFiles = new Map();
+  const letters = (code, word) => triLogProb(model(code), word.replace(/'/g, ''));
 
-  function validWord(code, word) {
-    if (code === 'en') return false;
-    const folded = code === 'ru' ? word.toLowerCase().replace(/ё/g, 'е') : pair.norm(code, word.toLowerCase());
+  const tables = {};
+
+  function table(name) {
+    if (!tables[name]) {
+      const map = tables[name] = new Map();
+      let text = '';
+      try {
+        text = store.text(name);
+      } catch {}
+      for (const line of text.split('\n')) {
+        const [z, ...words] = line.split(' ');
+        for (const w of words) map.set(w, Number(z) / 10);
+      }
+    }
+    return tables[name];
+  }
+
+  const formFiles = new Map();
+
+  function formIn(list, code, word) {
+    if (code === 'en' && list !== 'valid') return false;
+    const folded = code === 'en' ? word.toLowerCase() : code === 'ru' ? word.toLowerCase().replace(/ё/g, 'е') : pair.norm(code, word.toLowerCase());
     const first = folded[0];
     if (first === undefined) return false;
-    let buf = validFiles.get(code + first);
+    const key = `${list}_${code}/${first}`;
+    let buf = formFiles.get(key);
     if (buf === undefined) {
       try {
-        buf = store.buffer(`valid_${code}/${first.codePointAt(0).toString(16).padStart(4, '0')}.txt`);
+        buf = store.buffer(`${list}_${code}/${first.codePointAt(0).toString(16).padStart(4, '0')}.txt`);
       } catch {
         buf = null;
       }
-      validFiles.set(code + first, buf);
+      formFiles.set(key, buf);
     }
     return buf ? sortedHas(buf, folded) : false;
   }
+
+  const validWord = (code, word) => formIn('valid', code, word);
+  const properWord = (code, word) => formIn('proper', code, word);
 
   function spaceIn(buf, from, end) {
     for (let i = from; i < end; i++) if (buf[i] === 32) return i;
@@ -1129,8 +1231,32 @@ const lang = (() => {
     return g ? { total: g.total, count: gramCount } : null;
   }
 
-  return { logProb, isWord, zipf, validWord, sortedHas, reset, corpus, PARAMS };
+  return { logProb, isWord, zipf, common, validWord, properWord, seldom, sortedHas, reset, corpus, letters, table, PARAMS };
 })();
+
+const MENTION = /^@[A-Za-z][\w.]{1,31}[,:]?$/;
+const QUOTED = /\S@(?![\p{L}\p{N}@]|_[\p{L}\p{N}])|[^\s([{«„“"]@[\p{L};]{1,6}(?![\p{L}\p{N}_@;]|\.\p{L})/u;
+const mentioned = (parts, i) => {
+  if (!MENTION.test(parts[i]) || QUOTED.test(parts.slice(i + 1).join(''))) return false;
+  const nat = pair.native();
+  const full = parts[i].slice(1);
+  const name = full.replace(/[,:]$/, '');
+  const known = lang.zipf('en', name.toLowerCase());
+  if (name.length < 4 && known >= 5.5) return false;
+  if (/\p{L}/u.test(layouts.convert('@', 'en', nat))) {
+    const whole = layouts.convert(`@${name}`, 'en', nat).toLowerCase();
+    if (known < 3 || lang.zipf(nat, whole) > 0 || lang.validWord(nat, whole)) return false;
+  }
+  return !layouts.variants().some(v => [name, full].some(part => {
+    const word = layouts.convert(part, 'en', nat, v).toLowerCase();
+    if (!/^[\p{L}\p{M}]+$/u.test(word)) return false;
+    if (word === part.toLowerCase()) return lang.zipf(nat, word) >= Math.max(4.5, known + 1);
+    return lang.zipf(nat, word) >= Math.max(2.5, known + 0.5) || (known === 0 && word.length > 4 && lang.validWord(nat, word));
+  }));
+};
+const STRUCK = /(?:^|\s)~~(?=[^\s~])[^\n~]*[^\s~]~~(?=$|[\s.,!?;:)])/;
+const APOSTROPHE = /(?<=\p{Script=Latin}\p{M}*)['’](?=\p{Script=Latin})/gu;
+const straight = text => text.replace(/(?<=\p{Script=Latin}\p{M}*)’(?=\p{Script=Latin})/gu, "'");
 
 const translit = (() => {
   const SHARED = [
@@ -1149,6 +1275,8 @@ const translit = (() => {
     ],
     bg: SHARED.concat([['sht', 'щ'], ['yo', 'йо'], ['jo', 'йо'], ['g', 'г'], ['h', 'х'], ['i', 'и'], ['i', 'й'], ['y', 'ъ'], ['y', 'й'], ['a', 'ъ'], ['u', 'ъ'], ['j', 'ж'], ['w', 'ш']]),
     uk: SHARED.concat([['ye', 'є'], ['je', 'є'], ['ie', 'є'], ['yi', 'ї'], ['ji', 'ї'], ['g', 'г'], ['g', 'ґ'], ['h', 'г'], ['h', 'х'], ['e', 'є'], ['i', 'і'], ['i', 'и'], ['i', 'ї'], ['i', 'й'], ['y', 'и'], ['y', 'й'], ["'", "'"]]),
+    be: SHARED.concat([['ye', 'е'], ['je', 'е'], ['ie', 'е'], ['yo', 'ё'], ['jo', 'ё'], ['io', 'ё'], ['g', 'г'], ['h', 'г'], ['h', 'х'], ['e', 'э'], ['i', 'і'], ['i', 'й'], ['y', 'ы'], ['y', 'й'], ['u', 'ў'], ['w', 'ў'], ["'", "'"]]),
+    mn: SHARED.concat([['ye', 'е'], ['je', 'е'], ['yo', 'ё'], ['jo', 'ё'], ['g', 'г'], ['h', 'х'], ['e', 'э'], ['i', 'и'], ['i', 'й'], ['i', 'ь'], ['y', 'ы'], ['y', 'й'], ['j', 'ж'], ['dj', 'ж'], ['z', 'з'], ['o', 'ө'], ['u', 'ү'], ['v', 'ү'], ['w', 'в'], ['f', 'ө']]),
     el: [
       ['th', 'θ'], ['ps', 'ψ'], ['ks', 'ξ'], ['ch', 'χ'], ['kh', 'χ'], ['ph', 'φ'], ['ou', 'ου'], ['ai', 'αι'], ['ei', 'ει'], ['oi', 'οι'],
       ['av', 'αυ'], ['af', 'αυ'], ['ev', 'ευ'], ['ef', 'ευ'], ['au', 'αυ'], ['eu', 'ευ'], ['mp', 'μπ'], ['nt', 'ντ'], ['gk', 'γκ'],
@@ -1157,9 +1285,28 @@ const translit = (() => {
       ['o', 'ο'], ['o', 'ω'], ['p', 'π'], ['r', 'ρ'], ['s', 'σ'], ['t', 'τ'], ['y', 'υ'], ['f', 'φ'], ['v', 'β'], ['w', 'ω'], ['u', 'ου'],
       ['u', 'υ'], ['c', 'κ'], ['q', 'κ'], ['j', 'ξ'], ['8', 'θ'], ['3', 'ξ'],
     ],
+    sr: [
+      ['lj', 'љ'], ['nj', 'њ'], ['dž', 'џ'], ['dz', 'џ'], ['dj', 'ђ'], ['đ', 'ђ'], ['č', 'ч'], ['ć', 'ћ'], ['š', 'ш'], ['ž', 'ж'], ['a', 'а'], ['b', 'б'], ['v', 'в'],
+      ['g', 'г'], ['d', 'д'], ['e', 'е'], ['z', 'з'], ['z', 'ж'], ['i', 'и'], ['j', 'ј'], ['k', 'к'], ['l', 'л'], ['m', 'м'], ['n', 'н'], ['o', 'о'], ['p', 'п'],
+      ['r', 'р'], ['s', 'с'], ['s', 'ш'], ['t', 'т'], ['u', 'у'], ['f', 'ф'], ['h', 'х'], ['c', 'ц'], ['c', 'ч'], ['c', 'ћ'],
+    ],
+  };
+  const LATIN = { sr: 'A-Za-zčćđšžČĆĐŠŽ' };
+  const res = {};
+  const latinRes = code => {
+    if (!res[code]) {
+      const c = LATIN[code] || 'A-Za-z';
+      const more = code === 'el' ? `${c}83` : c;
+      res[code] = {
+        letter: new RegExp(`[${c}]`), letters: new RegExp(`[${c}]`, 'g'), lead: new RegExp(`^[^${more}]+`), tail: new RegExp(`[^${more}${code === 'el' ? '' : "'"}]+$`),
+        word: code === 'el' ? /^[A-Za-z83]*[A-Za-z][A-Za-z83]*$/ : new RegExp(`^[${c}]+(?:'+[${c}]+)*'?$`),
+        run: code === 'el' ? /(?<![\dA-Za-z])[A-Za-z83]*[A-Za-z][A-Za-z83]*/g : new RegExp(`[${c}]+(?:['ʻʼ‘’]+[${c}]+)*['ʻʼ‘’]?`, 'g'),
+      };
+    }
+    return res[code];
   };
   const SOFT = /[бвгґдзклмнпрстфхцчшщ]$/;
-  const SPLIT = { ru: ['ь', 'ъ'], uk: ['ь', "'"] };
+  const SPLIT = { ru: ['ь', 'ъ'], uk: ['ь', "'"], be: ['ь', "'"] };
   const memo = new Map();
   let last = { text: null, code: null, list: [] };
 
@@ -1188,7 +1335,7 @@ const translit = (() => {
         if (SOFT.test(acc) && w[at - 1] !== "'" && ((lat.length === 2 && /^[яюеёєї]$/.test(cyr)) || (code === 'uk' && cyr === 'о'))) for (const mark of SPLIT[code] || []) walk(next, acc + mark + cyr, added + 1);
       }
     };
-    if (rules && w.length <= 40 && (code === 'el' ? /^[a-z83]*[a-z][a-z83]*$/ : /^[a-z]+(?:'+[a-z]+)*'?$/).test(w)) walk(0, '', 0);
+    if (rules && w.length <= 40 && latinRes(code).word.test(w)) walk(0, '', 0);
     if (memo.size > 20000) memo.clear();
     memo.set(key, top);
     return top;
@@ -1198,6 +1345,7 @@ const translit = (() => {
     const code = pair.native();
     if (!RULES[code] || !/[A-Za-z]/.test(text)) return [];
     if (last.text === text && last.code === code) return last.list;
+    const own = latinRes(code);
     const list = [];
     for (const m of text.matchAll(/[\s\S]+?(?:[.!?…]+(?=\s+["'«(\[]*[A-ZА-ЯЁ]|\s*$)|\n|$)/g)) {
       if (!m[0]) break;
@@ -1209,15 +1357,21 @@ const translit = (() => {
       let alt = 0;
       for (const raw of m[0].split(/\s+/)) {
         const token = raw.length > 60 ? raw : raw.replace(/(?<=[A-Za-z])[ʻʼ‘’](?=[A-Za-z]|$)/g, "'");
-        if ((token.match(/[A-Za-z]/g) || []).length < 2) continue;
+        if ((token.match(own.letters) || []).length < 2) continue;
         if (token.length > 60) {
           total++;
           continue;
         }
         total++;
         if (sign(token)) typed++;
-        const word = token.replace(code === 'el' ? /^[^A-Za-z83]+/ : /^[^A-Za-z]+/, '').replace(code === 'el' ? /[^A-Za-z83]+$/ : /[^A-Za-z']+$/, '');
-        if (!(code === 'el' ? /^[A-Za-z83]*[A-Za-z][A-Za-z83]*$/ : /^[A-Za-z]+(?:'+[A-Za-z]+)*'?$/).test(word) || (word === word.toUpperCase() && word.length <= 4)) continue;
+        else if (code === 'sr' && (/[A-Za-z.,!?]@(?![\w.@-])|^[:;][A-Za-z]/.test(token) || (token.match(/[A-Za-z\[\];'\\]+/g) || []).some(slip))) typed += 3;
+        if (code === 'sr' && /[čćđšž]/i.test(token)) {
+          nat++;
+          only++;
+          continue;
+        }
+        const word = token.replace(own.lead, '').replace(own.tail, '');
+        if (!own.word.test(word) || (word === word.toUpperCase() && word.length <= 4)) continue;
         const ez = lang.zipf('en', word.replace(/'+$/, ''));
         const hit = best(word, code);
         const nz = hit.word.length >= 2 || hit.word === 'я' ? hit.z : 0;
@@ -1231,15 +1385,26 @@ const translit = (() => {
         else if (lz >= floor && nz < floor) alt++;
         else if (!lz && ez < 3 && size >= 5 && best(word, code, true).z > 0 && !layoutValid(word, code)) only++;
       }
-      list.push({ a: m.index, b: m.index + m[0].length, nat: only > 0 && alt * 3 <= nat ? nat : Math.min(nat, 1), en, total, typed });
+      list.push({ a: m.index, b: m.index + m[0].length, nat: code === 'sr' || (only > 0 && alt * 3 <= nat) ? nat : Math.min(nat, 1), en, total, typed });
     }
     const all = list.reduce((t, x) => t + x.total, 0);
-    const own = list.reduce((t, x) => t + x.nat, 0);
+    const theirs = list.reduce((t, x) => t + x.nat, 0);
     const signs = list.reduce((t, x) => t + x.typed, 0);
-    if (signs > all / 40 || own * 10 < all * 3) for (const x of list) x.nat = Math.min(x.nat, 0);
+    if (signs > all / 40 || theirs * 10 < all * 3) for (const x of list) x.nat = Math.min(x.nat, 0);
     else for (const x of list) if (x.typed) x.nat = Math.min(x.nat, 0);
     last = { text, code, list };
     return list;
+  }
+
+  function slip(w) {
+    const low = w.toLowerCase();
+    if (!/[qwxy\[\];'\\]/.test(low) || lang.zipf('en', low) >= 3) return false;
+    const core = low.replace(/^'+|[;']+$/g, '');
+    return (/[čćđšž]/.test(low) ? ['latin'] : ['', 'latin']).some(v => {
+      const whole = layouts.convert(low, 'en', 'sr', v).replace(/[čćđšž]/g, ch => ({ č: 'ч', ć: 'ћ', đ: 'ђ', š: 'ш', ž: 'ж' })[ch]);
+      const z = Math.max(lang.zipf('sr', whole), lang.validWord('sr', whole) ? 1 : 0);
+      return z > 0 && (core === low || z > best(core, 'sr').z);
+    });
   }
 
   function layoutZ(word, code) {
@@ -1317,7 +1482,7 @@ const translit = (() => {
     let out = '';
     let last = 0;
     for (const x of sentences(text).filter(y => y.nat >= 1 && y.nat > y.en)) {
-      let part = text.slice(x.a, x.b).replace(code === 'el' ? /(?<![\dA-Za-z])[A-Za-z83]*[A-Za-z][A-Za-z83]*/g : /[A-Za-z]+(?:['ʻʼ‘’]+[A-Za-z]+)*['ʻʼ‘’]?/g, (w, at) => {
+      let part = text.slice(x.a, x.b).replace(latinRes(code).run, (w, at) => {
         const from = x.a + at;
         if (w.length > 40) return w;
         if ((w.match(/[A-Za-z]/g) || []).length < 3 && (/\d-?$/.test(text.slice(Math.max(0, from - 2), from)) || /^-?\d/.test(text.slice(from + w.length, from + w.length + 2)))) return w;
@@ -1337,7 +1502,468 @@ const translit = (() => {
     return out + text.slice(last);
   }
 
-  return { best, spans, inside, english, plain, word, convert };
+  return { best, spans, inside, english, plain, word, convert, slip };
+})();
+
+const near = (() => {
+  const TOKEN = /[\p{L}\p{M}]+(?:['’‘][\p{L}\p{M}]+)*['’‘]?|\d+(?:[.,]\d+)*|\.{2,}|[…“”„«»"–—.,!?;:()-]/gu;
+  const JOINED = /[\p{L}\p{M}]+(?:['’‘-][\p{L}\p{M}]+)*['’‘]?|\d+(?:[.,]\d+)*|\.{2,}|[…“”„«»"–—.,!?;:()-]/gu;
+  const CHOICE = 2;
+  const KNOWN = 3.5;
+  const sets = {};
+
+  function sections(name) {
+    let buf;
+    try {
+      buf = store.buffer(name);
+    } catch {
+      return [];
+    }
+    const out = [];
+    let from = buf[0] === 61 ? 1 : 0;
+    for (let next = 0; next >= 0; from = next + 2) {
+      next = buf.indexOf('\n=', Math.max(0, from - 1));
+      const start = from;
+      const stop = next < 0 ? buf.length : next + 1;
+      const line = buf.indexOf(10, start);
+      const text = (a, b) => buf.toString('utf8', a, Math.min(b, stop));
+      out.push({
+        mark: String.fromCharCode(buf[start] || 0),
+        whole: () => text(start, stop),
+        head: line >= 0 && line < stop ? text(start, line) : null,
+        second: () => text(line + 1, buf.indexOf(10, line + 1)),
+        body: () => text(line + 1, stop),
+        rest: () => text(buf.indexOf(10, line + 1) + 1, stop),
+      });
+      if (next < 0) break;
+    }
+    return out;
+  }
+
+  function load(code) {
+    if (sets[code]) return sets[code];
+    const words = new Map();
+    const forms = [];
+    let list = null;
+    const known = sections(`near_${code}.txt`);
+    if (known.length && known[0].mark === '@') {
+      try {
+        list = store.buffer(`kin_${code}.txt`);
+      } catch {}
+    }
+    for (const part of known.concat(sections(`root_${code}.txt`))) {
+      if (part.head === null) continue;
+      if (part.mark === '@') {
+        for (const line of part.whole().split('\n')) {
+          const [id, own, cut, stem, ...to] = line.slice(1).split(' ');
+          if (own) forms[id] = { own, cut: Number(cut), stem, to: to.map(x => x.split(':')) };
+        }
+        continue;
+      }
+      if (part.mark === ':') {
+        const rule = { bias: Number(part.head.slice(1)), raw: part.rest, table: null, wide: true };
+        for (const item of part.second().split(' ')) {
+          const [first, second, forth, back] = item.split('/');
+          for (const [from, to, sign, limit] of [[first, second, 1, forth], [second, first, -1, back]]) {
+            if (limit === '-') continue;
+            if (!words.has(from)) words.set(from, []);
+            words.get(from).push({ to, sign, limit: Number(limit), rule });
+          }
+        }
+        continue;
+      }
+      const [first, second, bias, forth, back] = part.head.split('|');
+      const rule = { bias: Number(bias), raw: part.body, table: null };
+      for (const [from, to, sign, limit] of [[first, second, 1, forth], [second, first, -1, back]]) {
+        if (limit === '-') continue;
+        if (!words.has(from)) words.set(from, []);
+        words.get(from).push({ to, sign, limit: Number(limit), rule });
+      }
+    }
+    sets[code] = { words, forms, list, seen: new Map(), double: new Set([...words.keys()].filter(w => w.includes(' ')).map(w => w.split(' ')[0])), joined: pair.script(code) === 'Cyrillic' || [...words.keys()].some(w => w.includes('-')) };
+    return sets[code];
+  }
+
+  function table(rule) {
+    if (!rule.table) {
+      rule.table = new Map();
+      for (const line of rule.raw().split('\n')) {
+        const [head, ...list] = line.split(' ');
+        const weight = Number(head.slice(1)) / 10;
+        for (const w of list) rule.table.set(head[0] + w, weight);
+      }
+      rule.raw = null;
+    }
+    return rule.table;
+  }
+
+  function formOf(list, word) {
+    const target = Buffer.from(word, 'utf8');
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const start = mid === 0 ? 0 : list.lastIndexOf(10, mid - 1) + 1;
+      let end = list.indexOf(10, mid);
+      if (end < 0) end = list.length;
+      const gap = list.indexOf(32, start);
+      const cmp = Buffer.compare(list.subarray(start, gap), target);
+      if (cmp === 0) return Number(list.toString('latin1', gap + 1, end));
+      if (cmp < 0) lo = end + 1;
+      else hi = start;
+    }
+    return -1;
+  }
+
+  function kin(set, word) {
+    if (!set.list) return null;
+    if (set.seen.has(word)) return set.seen.get(word);
+    const form = word.length > 3 ? set.forms[formOf(set.list, word)] : undefined;
+    let found = null;
+    if (form) {
+      const head = word.slice(0, word.length - form.cut);
+      const ways = (set.words.get(form.own) || []).flatMap(way => form.to.filter(([kind]) => kind === way.to).map(([, end]) => ({ ...way, kind: way.to, to: head + end })));
+      if (ways.length) found = { stem: head + form.stem, ways };
+    }
+    if (set.seen.size > 20000) set.seen.clear();
+    set.seen.set(word, found);
+    return found;
+  }
+
+  const plain = w => {
+    if (/^\d/.test(w)) return '#';
+    if (/^[….]/.test(w)) return '.';
+    if (/^[“”„«»"]/.test(w)) return '"';
+    if (/^[–—-]/.test(w)) return '-';
+    return w.toLowerCase().replace(/i̇/g, 'i').replace(/[’‘]/g, "'").replace(/'+$/, '').replace(/ё/g, 'е');
+  };
+
+  const EDGE = { w: '^', three: '', two: '' };
+  const LAST = { w: '$', three: '', two: '' };
+
+  function token(m) {
+    const w = plain(m[0]);
+    const letters = w.length >= 5 && !w.includes('-') ? [...w] : [];
+    const long = letters.length >= 5;
+    return { w, at: m.index, end: m.index + m[0].length, three: long ? `~${letters.slice(-3).join('')}` : '', two: long ? `~${letters.slice(-2).join('')}` : '' };
+  }
+
+  function signs(list, k, size, stem) {
+    const at = j => (j < 0 ? EDGE : j >= list.length ? LAST : list[j]);
+    const [p1, p2, p3, n1, n2, n3] = [at(k - 1), at(k - 2), at(k - 3), at(k + size), at(k + size + 1), at(k + size + 2)];
+    const out = [`a${p1.w}`, `b${n1.w}`, `c${p2.w}`, `d${n2.w}`, `e${p2.w}_${p1.w}`, `f${n1.w}_${n2.w}`, `g${p1.w}_${n1.w}`];
+    if (stem) out.push(`k${stem}`);
+    if (n1.three) out.push(`h${n1.three}`, `l${p1.w}_${n1.three}`, `p${n1.two}`);
+    if (p1.three) out.push(`i${p1.three}`, `m${p1.three}_${n1.w}`, `o${p1.two}`);
+    if (p1.three && n1.three) out.push(`n${p1.three}_${n1.three}`);
+    if (p2.three) out.push(`q${p2.three}`);
+    if (n2.three) out.push(`r${n2.three}`);
+    out.push(`s${p2.three || p2.w}_${p1.three || p1.w}`, `t${n1.three || n1.w}_${n2.three || n2.w}`);
+    for (const w of new Set([p1.w, p2.w, p3.w, n1.w, n2.w, n3.w])) if (w !== '^' && w !== '$') out.push(`j${w}`);
+    return out;
+  }
+
+  const ENDINGS = new Set(('иями аешь яешь уешь аете яете уете ями ами иях ием ией ого его ому ему ыми ими ешь ишь ете ите ают яют уют ала яла ила ела ыла ало яло ило ело али яли или ели ыли '
+    + 'ать ять ить еть уть ыть ает яет ует аем яем уем ьев ьям ьях ьем йте ях ах ий ый ой ей ая яя ое ее ые ие ых их ым им ом ем ам ям ую юю ою ею ют ут ат ят ет ит ал ял ил ел ыл ул '
+    + 'ть ов ев ью ья ье ии ия ию а я о е и ы у ю ь й').split(' '));
+
+  function root(word) {
+    const w = word.length > 5 ? word.replace(/с[яь]$/, '') : word;
+    for (let cut = 4; cut > 0; cut--) if (w.length - cut > 2 && ENDINGS.has(w.slice(-cut))) return w.slice(0, -cut);
+    return w;
+  }
+
+  function about(list, k, size) {
+    const out = new Set();
+    for (const step of [-1, 1]) {
+      for (let j = step < 0 ? k - 1 : k + size, n = 0; n < 6 && list[j] && !/^[.!?]$/.test(list[j].w); j += step, n++) {
+        if (!/^[,;:()"-]$/.test(list[j].w)) out.add(`u${root(list[j].w)}`);
+      }
+    }
+    return out;
+  }
+
+  function split(text, joined) {
+    const list = [];
+    for (const m of text.matchAll(joined ? JOINED : TOKEN)) {
+      const t = token(m);
+      const last = list[list.length - 1];
+      if (last && ((last.w === '.' && t.w === '.') || (last.w === '#' && last.end === t.at && /^\p{L}/u.test(t.w)))) last.end = t.end;
+      else list.push(t);
+    }
+    return list;
+  }
+
+  const lean = (way, seen) => {
+    const weights = table(way.rule);
+    let sum = way.rule.bias;
+    for (const sign of seen) sum += weights.get(sign) || 0;
+    return sum * way.sign;
+  };
+
+  function choose(text, index, length, options, code) {
+    const set = load(code);
+    const [option] = options;
+    const kind = option ? kin(set, option) : null;
+    const rivals = kind ? kind.ways.filter(way => options.includes(way.to)) : [];
+    if (!rivals.length) return null;
+    const from = Math.max(0, index - 160);
+    const list = split(text.slice(from, index + length + 160), set.joined);
+    const k = list.findIndex(t => t.at === index - from);
+    if (k < 0) return null;
+    const end = list[k].w.slice(-2);
+    const seen = signs(list, k, 1, kind.stem);
+    let best = null;
+    for (const way of rivals) {
+      const turn = lean(way, seen);
+      if (!best || turn > best.turn) best = { turn, way };
+    }
+    if (best.turn > (option.endsWith(end) ? best.way.limit : CHOICE)) return best.way.to;
+    return option.endsWith(end) || best.turn < -CHOICE ? option : null;
+  }
+
+  function scan(text, code, slack) {
+    const set = load(code);
+    const { words, double, joined } = set;
+    const found = [];
+    if (!words.size) return found;
+    const list = split(text, joined);
+    list.forEach((t, k) => {
+      const next = list[k + 1];
+      for (const size of double.has(t.w) && next && /^[ \u00a0]+$/.test(text.slice(t.end, next.at)) ? [2, 1] : [1]) {
+        const kind = size === 1 ? kin(set, t.w) : null;
+        const ways = (kind ? kind.ways : []).concat(words.get(size === 2 ? `${t.w} ${next.w}` : t.w) || []);
+        if (!ways.length) continue;
+        const seen = signs(list, k, size, kind && kind.stem);
+        if (ways.some(way => way.rule.wide)) seen.push(...about(list, k, size));
+        if (size === 1 && !seen.some(sign => sign[0] === 'j' && /\p{L}/u.test(sign.slice(1)))) continue;
+        let best = null;
+        for (const way of ways) {
+          const over = lean(way, seen) - way.limit;
+          if (over > -slack && (!best || over > best.over)) best = { over, to: way.to, kind: way.kind };
+        }
+        if (!best) continue;
+        found.push({ k, from: text.slice(t.at, size === 2 ? next.end : t.end), to: best.to, sure: best.over > 0, over: best.over, kind: best.kind, index: t.at, before: list[k - 1] ? list[k - 1].w : '^', after: list[k + size] ? list[k + size].w : '$' });
+        break;
+      }
+    });
+    return found.filter((h, i) => ![-3, -2, -1, 1, 2, 3].some(d => found[i + d] && Math.abs(found[i + d].k - h.k) <= 3 && found[i + d].over > h.over));
+  }
+
+  const breaks = {};
+  const OBJECTION = -2;
+  const LISTED = /^[^.!?\n]*(?<![а-яё])то(?![а-яё-])/i;
+  const CONDITION = /(?<![а-яё])(?:если|когда|раз|коли|поскольку|как|хотя|что|кто|чем)(?![а-яё])[^.!?\n]*$/i;
+
+  function loadBreaks(code) {
+    if (breaks[code] !== undefined) return breaks[code];
+    const words = new Map();
+    const after = new Map();
+    const phrases = new Map();
+    const before = new Set();
+    const asked = {};
+    const openers = new Map();
+    const aux = new Set();
+    const whole = [];
+    const start = [];
+    let calls = null;
+    let tail = null;
+    let held = null;
+    for (const piece of sections(`comma_${code}.txt`)) {
+      const part = '@^/<&?%'.includes(piece.mark) ? piece.whole() : '';
+      if (part[0] === '@') {
+        for (const w of part.slice(1).trim().split(' ')) before.add(w);
+        continue;
+      }
+      if (part[0] === '^') {
+        const [any, verb, pairs, it, greet, people, me, you, self, last, not, speak] = part.slice(1).split('\n').map(line => new Set(line.split('|')));
+        calls = { any, verb, pairs, it, greet, people, me, you, self, last, not, speak };
+        continue;
+      }
+      if (part[0] === '/') {
+        for (const line of part.slice(1).trim().split('\n')) whole.push(line.split('\t').map(x => new RegExp(x, 'iu')));
+        continue;
+      }
+      if (part[0] === '<') {
+        for (const [least, re] of part.slice(1).trim().split('\n').map(line => line.split('\t'))) start.push({ least: Number(least), re: new RegExp(re, 'u') });
+        continue;
+      }
+      if (part[0] === '&') {
+        const [heads, ends, more = ''] = part.slice(1).split('\n');
+        for (const w of more.split(' ')) aux.add(w);
+        for (const group of heads.split('|')) {
+          const list = group.replace('+', '').split(' ');
+          for (const w of list) openers.set(w, { name: list[0], first: group[0] === '+' });
+        }
+        tail = ends ? new RegExp(`.(?:${ends.replace(/ /g, '|')})$`, 'u') : /(?!)/;
+        continue;
+      }
+      if (part[0] === '?') {
+        [asked.verbs, asked.words, asked.links] = part.slice(1).trim().split('\n').map(line => new Set(line.split(' ')));
+        continue;
+      }
+      if (part[0] === '%') {
+        for (const phrase of part.slice(1).trim().split('|')) {
+          const [head, ...rest] = phrase.split(' ');
+          if (!phrases.has(head)) phrases.set(head, []);
+          phrases.get(head).push(rest);
+        }
+        for (const list of phrases.values()) list.sort((x, y) => y.length - x.length);
+        continue;
+      }
+      if (piece.head === null) continue;
+      const [names, bias, limit, within = limit] = piece.head.split('|');
+      const way = { sign: 1, limit: Number(limit), within: Number(within), rule: { bias: Number(bias), raw: piece.body, table: null }, bound: names[0] === '*', wide: names[0] === '~', verb: names[0] === '!' };
+      if (names === '+') held = way;
+      else for (const w of names.replace(/^[*>~!]/, '').split(' ')) (names[0] === '>' ? after : words).set(w, way);
+    }
+    breaks[code] = words.size ? { words, after, phrases, before, held, asked: asked.verbs ? asked : null, openers, tail, aux, whole, start, calls, joined: pair.script(code) === 'Cyrillic' } : null;
+    return breaks[code];
+  }
+
+  function follow(set, list, word) {
+    let clause = { opener: null, far: 0, verbs: 0, all: 0 };
+    return list.map(t => {
+      const { opener, far, verbs, all } = clause;
+      if (!word(t)) clause = { opener: null, far: 0, verbs: 0, all: 0 };
+      else if (set.openers.has(t.w)) clause = { opener: set.openers.get(t.w), far: 0, verbs: 0, all };
+      else {
+        const way = set.words.get(t.w);
+        const verb = Boolean(way && way.verb) || set.tail.test(t.w) || set.aux.has(t.w);
+        clause = { opener, far: far + 1, verbs: Math.min(2, verbs + verb), all: Math.min(3, all + verb) };
+      }
+      return clause;
+    });
+  }
+
+  function called(text, list, calls, word, apart) {
+    const out = [];
+    const joined = i => word(list[i]) && word(list[i + 1]) && apart(list[i], list[i + 1]);
+    const known = (set, w) => set.has(w.replace(/_/g, ' '));
+    for (let i = 0; i + 1 < list.length; i++) {
+      if (!joined(i) || (i > 0 && !/^[.!?]$/.test(list[i - 1].w) && !text.slice(list[i - 1].end, list[i].at).includes('\n'))) continue;
+      const two = `${list[i].w} ${list[i + 1].w}`;
+      const wide = joined(i + 1) && (known(calls.pairs, two) || known(calls.greet, two));
+      const end = wide ? i + 1 : i;
+      const head = (wide ? two : list[i].w).replace(/_/g, ' ');
+      const next = list[end + 1].w;
+      const last = !joined(end + 1);
+      const you = calls.you.has(next);
+      const fits = calls.greet.has(head) && calls.people.has(next) && (last || !calls.last.has(head));
+      if (fits) out.push(list[end].end);
+      else if (last || calls.not.has(`${head} ${next}`)) continue;
+      else if (calls.self.has(next)) {
+        if (calls.it.has(head)) out.push(list[end].end);
+      } else if (you || calls.me.has(next)) {
+        if (calls.any.has(head) || ((calls.pairs.has(head) || calls.verb.has(head)) && !(you && calls.verb.has(head))) || (calls.people.has(head) && calls.speak.has(next))) out.push(list[end].end);
+      }
+    }
+    return out;
+  }
+
+  function gaps(text, code, note) {
+    const set = loadBreaks(code);
+    const found = new Map();
+    if (!set) return found;
+    const apart = (a, b) => /^[ \t\u00a0]+$/.test(text.slice(a.end, b.at));
+    const forced = [];
+    const list = [];
+    const raw = split(text, set.joined);
+    for (let i = 0; i < raw.length; i++) {
+      const rest = (set.phrases.get(raw[i].w) || []).find(more => more.every((w, j) => raw[i + j + 1] && raw[i + j + 1].w === w && apart(raw[i + j], raw[i + j + 1])));
+      const last = raw[i + (rest ? rest.length : 0)];
+      const t = { w: rest ? [raw[i].w, ...rest].join('_') : raw[i].w, at: raw[i].at, end: last.end, three: '', two: '' };
+      const letters = [...t.w];
+      if (letters.length >= 5) {
+        t.three = `~${letters.slice(-3).join('')}`;
+        t.two = `~${letters.slice(-2).join('')}`;
+      }
+      list.push(t);
+      if (rest) i += rest.length;
+    }
+    const word = t => t && /[\p{L}\p{N}#]/u.test(t.w);
+    const clauses = set.tail ? follow(set, list, word) : null;
+    const around = (k, size, stem) => {
+      const seen = signs(list, k, size, stem);
+      if (!clauses || k < 1) return seen;
+      const { opener, far, verbs, all } = clauses[k - 1];
+      const distance = far <= 3 ? far : far <= 5 ? 4 : far <= 8 ? 5 : far <= 12 ? 6 : 7;
+      if (opener) seen.push(`u${opener.name}`, `v${opener.name}_${stem}`, `w${opener.name}_${distance}${verbs}`, `y${opener.name}_${list[k - 1].three || list[k - 1].w}`);
+      seen.push(`x=${all}_${stem}`);
+      return seen;
+    };
+    const asks = k => {
+      if (!set.asked || !set.asked.words.has(list[k].w) || !word(list[k + 1]) || !apart(list[k], list[k + 1])) return false;
+      let j = k - 1;
+      while (j > 0 && k - j < 4 && !set.asked.verbs.has(list[j].w) && set.asked.links.has(list[j].w)) j--;
+      return set.asked.verbs.has(list[j].w);
+    };
+    const put = (at, way, k, size, name, sure) => {
+      const score = lean(way, around(k, size, list[k].w));
+      const clause = clauses && k > 0 ? clauses[k - 1] : null;
+      const inside = Boolean(clause && clause.verbs && clause.opener && clause.opener.first);
+      const limit = inside ? way.within : way.limit;
+      const old = found.get(at) || { hit: false, low: Infinity, score: -Infinity };
+      const hit = old.hit || score > (sure ? Math.min(-1.5, limit) : limit);
+      const low = Math.min(old.low, score);
+      if (note) note(at, name, score, inside);
+      found.set(at, { hit, low, sure: hit && low > OBJECTION, score: Math.max(old.score, score) });
+    };
+    list.forEach((t, k) => {
+      const small = text[t.at] === text[t.at].toLowerCase() || (code === 'en' && /^i(?:'|$)/.test(t.w));
+      const next = list[k + 1];
+      const closing = set.after.get(t.w);
+      if (closing && word(next) && apart(t, next)) put(t.end, closing, k, 1, `>${t.w}`);
+      if (set.start.length && small && k > 1 && word(list[k - 1]) && apart(list[k - 1], t)) {
+        const { opener, far, verbs } = clauses[k - 1];
+        if (opener && opener.first && far && set.start.some(({ least, re }) => verbs >= least && re.test(text.slice(t.at, t.at + 40)))) forced.push(list[k - 1].end);
+      }
+      let way = small && k > 0 ? set.words.get(t.w) : null;
+      if (!way && small && k > 0 && apart(list[k - 1], t) && asks(k)) found.set(list[k - 1].end, { hit: true, low: 0, sure: true, score: 0 });
+      if (!way || (code === 'ru' && t.w === 'то' && LISTED.test(text.slice(t.end, t.end + 60)) && !CONDITION.test(text.slice(Math.max(0, t.at - 160), t.at)))) return;
+      let at = k;
+      if (way.bound && set.held && set.before.has(list[k - 1].w) && apart(list[k - 1], t)) {
+        at = k - 1;
+        way = set.held;
+      }
+      const last = list[at - 1];
+      if (way.wide && [2, 3].some(d => list[at - d] && list[at - d].w === ',')) return;
+      if (t.w === 'de' && last && next && /^\p{Lu}/u.test(text.slice(last.at)) && /^\p{Lu}/u.test(text.slice(next.at))) return;
+      if (word(last) && apart(last, list[at])) put(last.end, way, at, k - at + 1, at < k ? `+${t.w}` : t.w, at === k && asks(k));
+    });
+    if (set.calls) forced.push(...called(text, list, set.calls, word, apart));
+    for (const at of forced) found.set(at, { hit: true, low: 0, sure: true, score: 9 });
+    if (set.whole.length) {
+      for (const [at, gap] of found) if (gap.sure && set.whole.some(([left, right]) => right.test(text.slice(at, at + 40)) && left.test(text.slice(Math.max(0, at - 30), at)))) gap.sure = false;
+    }
+    return found;
+  }
+
+  function anglophone(text, at) {
+    const from = Math.max(...['.', '!', '?', '\n'].map(mark => text.lastIndexOf(mark, at - 1))) + 1;
+    const size = text.slice(at).search(/[.!?\n]/);
+    const line = text.slice(from, size < 0 ? text.length : at + size);
+    const found = line.match(/\p{L}+(?:['’]\p{L}+)*/gu) || [];
+    return found.length > 1 && found.filter(w => w.length < 3 || /['’]/.test(w) || lang.zipf('en', w.toLowerCase()) >= KNOWN).length * 5 >= found.length * 4;
+  }
+
+  function pauses(text, code) {
+    if (code === 'en' && !/[a-z] [a-z]/i.test(text)) return { out: text, count: 0 };
+    const own = at => {
+      if (code === 'en') return pair.latinOnly() ? latin.sentenceLang(text, at - 1) === 'en' : anglophone(text, at);
+      return pair.script(code) !== 'Latin' || latin.sentenceLang(text, at - 1) !== 'en';
+    };
+    const spots = [...gaps(text, code)].filter(([at, gap]) => gap.sure && own(at)).map(([at]) => at).sort((a, b) => a - b);
+    let out = '';
+    let from = 0;
+    for (const at of spots) {
+      out += `${text.slice(from, at)},`;
+      from = at;
+    }
+    return { out: out + text.slice(from), count: spots.length };
+  }
+
+  return { scan, choose, gaps, pauses, reset: () => { for (const map of [sets, breaks]) for (const code in map) delete map[code]; } };
 })();
 
 const speller = (() => {
@@ -1355,12 +1981,22 @@ const speller = (() => {
     uniqueFloor: 3.0,
     margin: 0.8,
     endEdits: true,
-    minLenKind: { sub: 6, extra: 5, edge: 5, tsya: 5 },
-    floor: { swap: 3.0, dupdel: 3.0, dupins: 3.0, near: 3.0, confuse: 3.0, voice: 3.0, softsign: 3.0, miss: 3.0, lead: 3.0, slip: 3.0, extra: 3.0, edge: 3.0, tsya: 3.0, ortho: 3.0, nn: 3.0, breve: 3.0, sub: 3.5 },
-    bonus: { swap: 0.6, dupdel: 0.5, dupins: 0.8, near: 0.4, confuse: 0.4, voice: 0.4, softsign: 0.5, miss: 0, lead: -1.0, slip: 0.3, extra: -0.3, edge: -0.3, tsya: 1.5, ortho: 1.5, nn: 1.2, breve: 1.5, sub: -0.6 },
-    capKinds: ['swap', 'dupdel', 'confuse', 'near', 'tsya', 'ortho', 'nn', 'breve'],
+    minLenKind: { sub: 6, extra: 5, edge: 5, tsya: 5, sound: 3 },
+    floor: { swap: 3.0, dupdel: 3.0, dupins: 3.0, near: 3.0, confuse: 3.0, voice: 3.0, softsign: 3.0, miss: 3.0, lead: 3.0, slip: 3.0, extra: 3.0, edge: 3.0, tsya: 3.0, ortho: 3.0, nn: 3.0, breve: 3.0, sound: 3.0, sub: 3.5 },
+    bonus: { swap: 0.6, dupdel: 0.5, dupins: 0.8, near: 0.4, confuse: 0.4, voice: 0.4, softsign: 0.5, miss: 0, lead: -1.0, slip: 0.3, extra: -0.3, edge: -0.3, tsya: 1.5, ortho: 1.5, nn: 1.2, breve: 1.5, sound: 0.9, sub: -0.6 },
+    capKinds: ['swap', 'dupdel', 'confuse', 'near', 'tsya', 'ortho', 'nn', 'breve', 'sound'],
     capFloor: 4.5,
-    firstKinds: ['swap', 'near', 'dupdel', 'dupins', 'slip', 'voice', 'confuse', 'softsign', 'tsya', 'ortho', 'nn', 'breve'],
+    startLong: 8,
+    echoZipf: 3.2,
+    waslaZipf: 3.5,
+    waslaGap: 0.6,
+    soundStart: 6,
+    soundEnglish: 5,
+    soundEndZipf: 4,
+    soundEndGap: 2,
+    placeLong: 8,
+    nounCaps: 1,
+    firstKinds: ['swap', 'near', 'dupdel', 'dupins', 'slip', 'voice', 'confuse', 'softsign', 'tsya', 'ortho', 'nn', 'breve', 'sound'],
     weakZipf: 4.2,
     subCompete: false,
     minLenTwo: 6,
@@ -1368,7 +2004,7 @@ const speller = (() => {
     penaltyTwo: 1.0,
     marginTwo: 1.2,
     twoSwapFloor: 3.0,
-    budgetTwo: 12,
+    budgetTwo: 100,
     pairZipf: 4.0,
     foreignShare: 0.6,
     foreignKinds: ['swap', 'dupdel', 'dupins'],
@@ -1383,12 +2019,14 @@ const speller = (() => {
     splitZipf: 4.5,
     niPairMin: 3,
     pairJoin: true, joinShortZipf: 4.5, uniqueSubLen: 99,
-    ctxSplitOne: true, ctxSplitOneLen: 6, alsoAdverbMin: 20,
+    ctxSplitOne: true, ctxSplitOneLen: 6, alsoAdverbMin: 20, poAdverbMin: 2,
     glued: true, gluedLen: 8, gluedCount: 30, gluedPart: 4, gluedRare: 1000, gluedRareLen: 7, gluedVowelTail: 200,
     splitEdge: 1.5,
     tailZipf: 4.5,
     notWordZipf: 5.5,
     notJoinZipf: 3.5,
+    notRareZipf: 2.8,
+    notPairMin: 4,
     notAdverbZipf: 4.0,
     helperSplitZipf: 4.0,
     minSplitLen: 7,
@@ -1396,16 +2034,20 @@ const speller = (() => {
     hyphenZipf: 4.0,
     weakKnownZipf: 3.5,
     useVocab: true,
+    affixedZipf: 3.5, nearSlack: 2, heardZipf: 2,
+    gate: true,
+    slipSpace: 5.5,
     vocabKinds: ['confuse'],
-    vocabZipf: 0,
-    lenFloor: { near: [6, 4.5], swap: [6, 3.6], confuse: [8, 4.0], dupdel: [6, 4.0], miss: [8, 3.5], lead: [8, 4.0], slip: [8, 4.5] },
+    vocabZipf: 3.4,
+    lenFloor: { near: [6, 4.5], swap: [6, 3.6], confuse: [8, 4.0], dupdel: [6, 4.0], miss: [8, 3.5], lead: [8, 4.0], slip: [8, 4.5], sound: [5, 4.0] },
     autoTwo: true,
     autoTwoNative: true,
     uniqueNative: true,
     validFloor: 3.0,
     apostropheGain: 0.5,
     singleZipf: 4.0,
-    floorKinds: ['dupdel', 'dupins', 'swap', 'confuse', 'ortho', 'softsign', 'tsya', 'two'],
+    floorKindsEn: ['dupdel', 'dupins', 'swap', 'miss'],
+    floorKinds: ['dupdel', 'dupins', 'swap', 'confuse', 'ortho', 'softsign', 'tsya', 'two', 'sound'],
     noAuto: ['edge'],
     twoSecondNo: ['sub'],
     squeezeZipf: 3.5,
@@ -1425,7 +2067,7 @@ const speller = (() => {
     listedUniqueZipf: 3.0,
     listedSwapZipf: 5.0,
     listedPairs: ['ао', 'еи', 'шщ'],
-    uniqueKinds: ['swap', 'dupdel', 'dupins', 'confuse', 'tsya', 'ortho', 'nn', 'softsign', 'voice', 'breve'],
+    uniqueKinds: ['swap', 'dupdel', 'dupins', 'confuse', 'tsya', 'ortho', 'nn', 'softsign', 'voice', 'breve', 'sound'],
     compoundLen: 8,
     compoundZipf: 3.0,
     compoundPartZipf: 3.5,
@@ -1445,6 +2087,11 @@ const speller = (() => {
     ctxSplit: true,
     ctxSplitLen: 6,
     ctxSplitMin: 3,
+    splitSeenMin: 1,
+    splitSeenOne: 25,
+    negationRatio: 4,
+    coinedZipf: 3,
+    derivedZipf: 3,
     ctxAttested: 30,
     ctxPick: 1.0,
     phrases: true,
@@ -1453,6 +2100,9 @@ const speller = (() => {
     glueKnownZipf: 4.5,
     glueKnownPair: 2,
     glueKnownRatio: 300,
+    glueVerbRatio: 40,
+    nounPairZipf: 2.5,
+    apartZipf: 3,
     hyphen: true,
     hyphenRatio: 1,
     hyphenAdverbRatio: 0.5,
@@ -1471,6 +2121,7 @@ const speller = (() => {
   const CONFUSE = {
     ru: { confuse: ['ао', 'еи', 'яе', 'ыи', 'эе', 'ое', 'ёо', 'ёе', 'ия', 'ъь', 'шщ'], voice: ['зс', 'дт', 'бп', 'вф', 'гк', 'жш'], breve: ['ий'] },
     uk: { confuse: ['еи', 'иі', 'ії', 'еє', 'гґ', 'шщ'] },
+    bg: { confuse: ['ъа', 'оу', 'еи', 'яе', 'ьъ'], voice: ['зс', 'дт', 'бп', 'вф', 'гк', 'жш'], breve: ['ий'] },
     en: {},
   };
 
@@ -1516,6 +2167,49 @@ const speller = (() => {
     return map;
   }
 
+  const SOUNDS = {
+    en: 'ie=ei ys=ies icly=ically full=ful ley=ly ph=f ck=k ck=c tion=sion tion=cion ssion=tion ance=ence ant=ent able=ible ar=er er=or ur=er ea=ee ee=ie ea=ie ai=a ay=ai ou=ow oo=u oo=ou au=or au=o y=i ey=y sc=s ss=c wr=r kn=n wh=w gn=n tch=ch dge=ge dg=g cs=x ks=x ew=u ough=uff cial=tial cian=tion ous=us ious=eous',
+    pl: 'rz=ż ó=u ch=h om=ą on=ą em=ę en=ę sz=ż sz=rz ł=u ś=si ć=ci ź=zi ń=ni',
+    cs: 'y=i ý=í ů=ú mě=mně bě=bje vě=vje pě=pje s=z',
+    sk: 'y=i ý=í ä=e s=z ľ=l',
+    hr: 'č=ć dž=đ ije=je ije=i je=i dk=tk dp=tp zk=sk zp=sp zt=st bp=pp',
+    sr: 'дк=тк дп=тп дс=тс зк=ск зп=сп зт=ст бк=пк бс=пс',
+    mk: 'дк=тк дп=тп зк=ск зп=сп зт=ст бс=пс вств=ств',
+    bg: 'стн=сн здн=зн вств=ств ия=иа',
+    de: 'ie=i ie=ih ä=e ss=ß tz=z ck=k äu=eu ai=ei ph=f th=t rh=r v=f end=ent ü=ue ö=oe ä=ae chs=x',
+    fr: 'ph=f an=en am=em au=o eau=au eau=o ss=c ss=ç qu=c qu=k ge=j th=t y=i ei=ai euil=ueil é=e è=e rh=r h',
+    es: 'b=v ll=y z=s c=s c=z g=j qu=k x=s np=mp nb=mb nv=mv xc=x sc=c h',
+    pt: 'ss=ç ss=c s=ç s=c s=z x=ch g=j l=u e=i o=u lh=li x=z x=s x=ss sc=c sc=ss qu=k np=mp nb=mb h',
+    it: 'cq=q qu=cu gn=gni gl=li gl=gli sc=sci ce=cie ge=gie np=mp nb=mb h',
+    ro: 'î=â x=cs x=gz ii=i np=mp nb=mb',
+    hu: 'ly=j',
+    tr: 'z=s np=mp nb=mb',
+    el: 'ει=ι ει=η οι=ι οι=η αι=ε εί=ί εί=ή οί=ί οί=ή αί=έ αυ=αφ αυ=αβ ευ=εφ ευ=εβ αύ=άφ αύ=άβ εύ=έφ εύ=έβ',
+    lt: 'y=i y=į uo=o ie=e',
+  };
+
+  const sounds = {};
+
+  function soundsOf(code) {
+    if (sounds[code]) return sounds[code];
+    const rules = [];
+    let silent = '';
+    for (const item of (SOUNDS[code] || '').split(' ')) {
+      const [a, b] = item.split('=');
+      if (b) rules.push([a, b], [b, a]);
+      else silent += a;
+    }
+    const map = new Map();
+    for (const [a, b] of rules) {
+      if (!map.has(a[0])) map.set(a[0], []);
+      map.get(a[0]).push([a, b]);
+    }
+    sounds[code] = { map, silent };
+    return sounds[code];
+  }
+
+  const VOWEL = /[aeiouyáéíóúàâêôãõäöüìòùèîû]/;
+
   const APOSTROPHE = { uk: ['яюєї', "аеєиіїоуюяьй'"], be: ['яюеё', "аеёіоуыэюяьйў'"] };
 
   const ORTHO = { 'жы': 'жи', 'шы': 'ши', 'цы': 'ци', 'чя': 'ча', 'щя': 'ща', 'чю': 'чу', 'щю': 'щу' };
@@ -1532,7 +2226,39 @@ const speller = (() => {
     return /^(?:[аеёиоуыэюяйхм]{0,4}|ость|ости|остью|ик|ика|ица|ицы|ик[аиеу]м?)$/.test(cand.slice(at + 2));
   }
 
-  function edits1(word, code) {
+  function shared(a, b) {
+    const most = Math.min(a.length, b.length);
+    let head = 0;
+    let tail = 0;
+    while (head < most && a[head] === b[head]) head++;
+    while (tail < most && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+    return [head, tail];
+  }
+
+  function oneStep(a, b) {
+    const gap = b.length - a.length;
+    if (gap > 1 || gap < -1) return false;
+    const [head, tail] = shared(a, b);
+    if (gap) return head + tail >= Math.min(a.length, b.length);
+    return head + tail >= a.length - 1 || (head + tail === a.length - 2 && a[head] === b[head + 1] && a[head + 1] === b[head]);
+  }
+
+  function leaps(word, code) {
+    const heard = soundsOf(code);
+    const out = new Set();
+    for (let i = 0; i < word.length; i++) {
+      for (const [a, b] of heard.map.get(word[i]) || []) if ((a.length > 1 || b.length > 1) && word.startsWith(a, i)) out.add(word.slice(0, i) + b + word.slice(i + a.length));
+      if (code === 'ru' && word[i] === 'щ') out.add(`${word.slice(0, i)}сч${word.slice(i + 1)}`).add(`${word.slice(0, i)}жч${word.slice(i + 1)}`);
+    }
+    out.delete(word);
+    return out;
+  }
+
+  function edits1(word, code, target) {
+    const only = target !== undefined;
+    const [head, tail] = only ? shared(word, target) : [0, 0];
+    const gap = only ? target.length - word.length : 0;
+    const fits = (i, gone, more) => !only || (gap === more - gone && word.length - i - gone <= tail);
     const alpha = ALPHABET()[code];
     const adj = adjacencyOf(code);
     const out = new Map();
@@ -1543,9 +2269,14 @@ const speller = (() => {
       const prev = out.get(w);
       if (prev === undefined || PARAMS.bonus[kind] > PARAMS.bonus[prev]) out.set(w, kind);
     };
-    for (let i = 0; i <= word.length; i++) {
+    const heard = soundsOf(code);
+    for (let i = 0; i <= (only ? head : word.length); i++) {
       if (i < word.length) {
         const ch0 = word[i];
+        for (const [a, b] of heard.map.get(ch0) || []) if (word.startsWith(a, i) && (!only || (fits(i, a.length, b.length) && target.startsWith(b, i)))) add(word.slice(0, i) + b + word.slice(i + a.length), 'sound');
+        if (heard.silent.includes(ch0)) {
+          if (fits(i, 1, 0)) add(word.slice(0, i) + word.slice(i + 1), 'sound');
+        } else if (heard.silent && VOWEL.test(ch0) && (i === 0 || VOWEL.test(word[i - 1])) && fits(i, 0, heard.silent.length) && (!only || target.startsWith(heard.silent, i))) add(word.slice(0, i) + heard.silent + word.slice(i), 'sound');
         const dup = (i > 0 && word[i - 1] === ch0) || word[i + 1] === ch0;
         const touch = adj[ch0] && ((i > 0 && adj[ch0].has(word[i - 1])) || (i < word.length - 1 && adj[ch0].has(word[i + 1])));
         let delKind = 'extra';
@@ -1555,10 +2286,10 @@ const speller = (() => {
         else if (ch0 === 'ь' && i > 1 && i < word.length - 1 && 'чшщж'.includes(word[i - 1])) delKind = 'softsign';
         else if (touch && i > 0) delKind = 'slip';
         if (delKind === 'extra' && (i === 0 || i === word.length - 1)) delKind = 'edge';
-        add(word.slice(0, i) + word.slice(i + 1), delKind);
-        if (i < word.length - 1) add(word.slice(0, i) + word[i + 1] + ch0 + word.slice(i + 2), 'swap');
-        for (const ch of alpha) {
-          if (ch === ch0 || (ch0 === 'ґ' && code === 'uk')) continue;
+        if (fits(i, 1, 0)) add(word.slice(0, i) + word.slice(i + 1), delKind);
+        if (i < word.length - 1 && fits(i, 2, 2) && (!only || (target[i] === word[i + 1] && target[i + 1] === ch0))) add(word.slice(0, i) + word[i + 1] + ch0 + word.slice(i + 2), 'swap');
+        for (const ch of fits(i, 1, 1) ? alpha : []) {
+          if (ch === ch0 || (only && ch !== target[i] && !(plain && ch === 'ё' && target[i] === 'е')) || (ch0 === 'ґ' && code === 'uk')) continue;
           let conf = confusionOf(code)[ch0] ? confusionOf(code)[ch0].get(ch) : undefined;
           if (conf === 'breve' && (ch0 !== 'и' || (i === word.length - 1 && word[i - 1] === 'и'))) conf = undefined;
           const near = adj[ch0] ? adj[ch0].has(ch) : false;
@@ -1568,13 +2299,14 @@ const speller = (() => {
           if (i < word.length - 1 || PARAMS.endEdits || conf === 'voice') add(word.slice(0, i) + ch + word.slice(i + 1), kind);
         }
       }
-      if (APOSTROPHE[code] && i > 0 && i < word.length && APOSTROPHE[code][0].includes(word[i]) && !APOSTROPHE[code][1].includes(word[i - 1])) add(word.slice(0, i) + "'" + word.slice(i), 'ortho');
-      if (code === 'ru' && i < word.length && word[i] === 'щ') {
-        add(word.slice(0, i) + 'сч' + word.slice(i + 1), 'ortho');
-        add(word.slice(0, i) + 'жч' + word.slice(i + 1), 'ortho');
+      if (APOSTROPHE[code] && (!only || (target[i] === "'" && fits(i, 0, 1))) && i > 0 && i < word.length && APOSTROPHE[code][0].includes(word[i]) && !APOSTROPHE[code][1].includes(word[i - 1])) add(word.slice(0, i) + "'" + word.slice(i), 'ortho');
+      if (APOSTROPHE[code] && (!only || (target[i] === "'" && fits(i, 1, 1))) && i > 0 && i + 1 < word.length && 'ьъ'.includes(word[i]) && APOSTROPHE[code][0].includes(word[i + 1]) && !APOSTROPHE[code][1].includes(word[i - 1])) add(word.slice(0, i) + "'" + word.slice(i + 1), 'ortho');
+      if (code === 'ru' && i < word.length && word[i] === 'щ' && fits(i, 1, 2)) {
+        for (const two of ['сч', 'жч']) if (!only || target.startsWith(two, i)) add(word.slice(0, i) + two + word.slice(i + 1), 'ortho');
       }
-      if (i < word.length || PARAMS.endEdits) {
+      if ((i < word.length || PARAMS.endEdits) && fits(i, 0, 1)) {
         for (const ch of alpha) {
+          if (only && ch !== target[i] && !(plain && ch === 'ё' && target[i] === 'е')) continue;
           const tsya = ch === 'ь' && word.endsWith('тся') && i === word.length - 2;
           const twin = (i > 0 && word[i - 1] === ch) || word[i] === ch;
           const cand = word.slice(0, i) + ch + word.slice(i);
@@ -1584,7 +2316,7 @@ const speller = (() => {
         }
       }
     }
-    return out;
+    return only ? out.get(target) : out;
   }
 
   const COMPOUND = ('авто нейро видео аудио фото кино радио теле вело мото электро гидро термо микро макро мини мульти супер мега гипер ультра '
@@ -1620,7 +2352,7 @@ const speller = (() => {
 
   function strictZipf(code, word, kind) {
     const z = lang.zipf(code, word);
-    if (!kind || code === 'ru' || code === 'en' || z >= PARAMS.validFloor || !PARAMS.floorKinds.includes(kind) || !lang.validWord(code, word)) return z;
+    if (!kind || code === 'ru' || z >= PARAMS.validFloor || !(code === 'en' ? word.length > 8 && PARAMS.floorKindsEn.includes(kind) : PARAMS.floorKinds.includes(kind)) || !lang.validWord(code, word)) return z;
     return PARAMS.validFloor;
   }
 
@@ -1633,7 +2365,7 @@ const speller = (() => {
         for (const w of store.text(`rude_${code}.txt`).split('\n')) if (w) rudeSets[code].add(w);
       } catch {}
     }
-    return rudeSets[code].has(word);
+    return rudeSets[code].has(word) || lang.seldom(code, word);
   }
 
   function diminutive(lower) {
@@ -1678,18 +2410,32 @@ const speller = (() => {
     const key = code + ':' + lower;
     if (twoMemo.has(key)) return twoMemo.get(key);
     const best = new Map();
-    for (const [mid, k1] of edits1(lower, code)) {
-      if (!PARAMS.firstKinds.includes(k1)) continue;
-      for (const [cand, k2] of edits1(mid, code)) {
-        if (cand === lower || PARAMS.twoSecondNo.includes(k2) || dropsNot(lower, cand)) continue;
-        const floor = k1 === 'swap' && k2 === 'swap' ? Math.min(twoFloor(lower.length), PARAMS.twoSwapFloor) : twoFloor(lower.length);
-        const raw = lang.zipf(code, cand);
-        const z = raw >= PARAMS.validFloor || floor > PARAMS.validFloor ? raw : strictZipf(code, cand, 'two');
-        if (z < floor || rude(code, cand)) continue;
-        const score = z + PARAMS.bonus[k1] + PARAMS.bonus[k2] - PARAMS.penaltyTwo;
-        const prev = best.get(cand);
-        if (!prev || score > prev.score) best.set(cand, { cand, kind: 'two', z, score });
+    const floor = twoFloor(lower.length);
+    const offer = (cand, k1, k2) => {
+      if (k2 === undefined || cand === lower || PARAMS.twoSecondNo.includes(k2) || dropsNot(lower, cand)) return;
+      const least = k1 === 'swap' && k2 === 'swap' ? Math.min(floor, PARAMS.twoSwapFloor) : floor;
+      const raw = lang.zipf(code, cand);
+      const z = raw >= PARAMS.validFloor || least > PARAMS.validFloor ? raw : strictZipf(code, cand, 'two');
+      if (z < least || rude(code, cand)) return;
+      const score = z + PARAMS.bonus[k1] + PARAMS.bonus[k2] - PARAMS.penaltyTwo;
+      const prev = best.get(cand);
+      if (!prev || score > prev.score) best.set(cand, { cand, kind: 'two', z, score });
+    };
+    const firsts = [...edits1(lower, code)].filter(([, kind]) => PARAMS.firstKinds.includes(kind) && !(code === 'en' && kind === 'sound'));
+    const near = /['’ё]/.test(lower) || (code !== 'en' && code !== 'ru' && (pair.get().normalize || code === 'el')) || floor < 3.4 ? null : lang.common(code, 3.4).near(lower);
+    for (const [mid, k1] of firsts) {
+      if (!near || !oneStep(lower, mid)) {
+        for (const [cand, k2] of edits1(mid, code)) offer(cand, k1, k2);
+        continue;
       }
+      if (k1 === 'swap') {
+        for (let i = 0; i + 1 < mid.length; i++) {
+          const cand = mid.slice(0, i) + mid[i + 1] + mid[i] + mid.slice(i + 2);
+          if (cand !== mid) offer(cand, k1, edits1(mid, code, cand));
+        }
+      }
+      for (const cand of leaps(mid, code)) offer(cand, k1, edits1(mid, code, cand));
+      for (const cand of near) if (cand !== mid && oneStep(mid, cand)) offer(cand, k1, edits1(mid, code, cand));
     }
     const ranked = [...best.values()].sort((a, b) => b.score - a.score || (a.cand < b.cand ? -1 : 1)).slice(0, 8);
     if (twoMemo.size > 5000) twoMemo.clear();
@@ -1725,21 +2471,100 @@ const speller = (() => {
     return names ? lang.sortedHas(names, word) : false;
   }
 
+  const SURNAME = /(?:(?:[оеё]в|[иы]н)(?:а|у|ым|ой|е|ы|ых|ыми)?|[сц]к(?:ий|ого|ому|им|ом|ая|ой|ую|ие|их|ими)|(?:енко|чук|щук|юк|як|ян|дзе|швили|[оеё]вич)(?:а|у|ом|ем|е|и|ей)?)$/;
+  const DRESSED = new Set(['swap', 'dupdel', 'dupins', 'confuse', 'sound']);
+  const MISSPELT = new Set(['confuse', 'voice', 'breve', 'ortho', 'nn', 'tsya', 'softsign', 'dupins', 'dupdel', 'sound']);
+
+  const SLIPS = new Set(['swap', 'dupdel', 'dupins', 'slip', 'near', 'miss', 'squeeze', 'sound', 'soft', 'rule', 'short', 'confuse', 'voice', 'softsign', 'breve', 'ortho', 'apostrophe', 'accent']);
+
+  function opensRight(text, start, word, info) {
+    if (!info.kind || info.kind === 'rule' || info.kind === 'squeeze') return true;
+    const named = /^[ \u00a0]\p{Lu}/u.test(text.slice(start + word.length, start + word.length + 2));
+    if (named) return info.z >= 6 && ['swap', 'dupdel', 'miss'].includes(info.kind);
+    if (word.length >= 9) return info.z >= 3.5 && info.kind !== 'two';
+    return SLIPS.has(info.kind) && info.z >= (info.kind === 'swap' || info.kind === 'dupdel' ? 4.5 : 5);
+  }
+
+  let places;
+
+  function isPlace(word) {
+    if (places === undefined) {
+      try {
+        places = store.buffer('places_ru.txt');
+      } catch {
+        places = null;
+      }
+    }
+    return places ? lang.sortedHas(places, word) : false;
+  }
+
+  const INNER_RE = /(?<![\p{L}\p{M}\p{N}_@#./\\-])[А-ЯЁ][а-яё]{5,}(?![\p{L}\p{M}\p{N}_@/\\-])/gu;
+
+  function placeNames(text) {
+    const changes = [];
+    INNER_RE.lastIndex = 0;
+    let m;
+    while ((m = INNER_RE.exec(text)) !== null) {
+      const word = m[0];
+      const lower = word.toLowerCase();
+      if (lang.zipf('ru', lower) >= PARAMS.suspectZipf || lang.validWord('ru', lower) || lang.properWord('ru', lower) || isName('ru', lower)) continue;
+      const d = decide(word, 'ru', 0, { noTwo: true, start: true, place: true });
+      if (!d.fix || !isPlace(d.fix.replace(/ё/g, 'е')) || ((word.length < PARAMS.placeLong || atSentenceStart(text, m.index)) && !MISSPELT.has(d.kind) && d.kind !== 'swap')) continue;
+      const [a, z] = tokenBounds(text, m.index, m.index + word.length);
+      if (SKIP_TOKEN_RE.test(text.slice(a, z))) continue;
+      changes.push({ from: word, to: applyCase(word, d.fix), index: m.index, options: d.options.filter(o => o !== d.fix && isPlace(o)).map(o => applyCase(word, o)), kind: d.kind, z: d.z, known: 0 });
+    }
+    return changes;
+  }
+
+  const EN_PREFIX = /^(?:un|non|re|de|dis|mis|pre|over|under|out|sub|super|multi|auto|micro|mini|anti|hyper|semi|counter|pseudo|cross|meta|self|mega|nano|bio|cyber|crypto|geo|neuro|ultra|infra|inter|intra|post)([a-z]{4,})$/;
+
+  function affixed(lower, fix, kind) {
+    const m = EN_PREFIX.exec(lower);
+    return m !== null && (m[1] === fix || (kind === 'two' && m[1].length > 5 && strictZipf('en', m[1]) >= PARAMS.affixedZipf));
+  }
+
+  const GATE = {
+    near: { 5: [6, 1], 6: [4.5, 2], 9: [0, 2] }, slip: { 4: [6, 1], 5: [5.5, 1], 6: [4.8, 1] }, extra: { 5: [9, 0], 6: [5, 1], 7: [4, 1] }, lead: { 6: [9, 0], 7: [4.5, 1] },
+    sub: { 6: [9, 0], 7: [5, 1], 9: [0, 2] }, two: { 7: [9, 0], 30: [0, 2] }, miss: { 4: [5, 0], 5: [4.5, 0] }, dupdel: { 4: [6, 0], 5: [5.5, 0] }, dupins: { 4: [4.5, 0] }, swap: { 5: [4.5, 0] }, sound: { 5: [5, 1], 6: [4, 2] },
+  };
+
+  function doubtful(length, kind, z, margin) {
+    const rule = GATE[kind] && Object.entries(GATE[kind]).find(([max]) => length <= Number(max));
+    return Boolean(rule) && (z < rule[1][0] || margin < rule[1][1]);
+  }
+
   function decide(word, code, known, opts) {
     const lower = word.toLowerCase();
-    const cap = word[0] !== lower[0];
-    const key = code + (cap ? '^' : ':') + (opts.kinds ? '#' + opts.kinds.join(',') + '#' : '') + lower;
+    const upper = word[0] !== lower[0];
+    const cap = upper && !opts.start;
+    const first = upper && !cap;
+    const surname = first && lower.length >= 5 && SURNAME.test(lower);
+    const key = code + (cap ? '^' : opts.place ? '@' : first ? '!' : ':') + (opts.kinds ? '#' + opts.kinds.join(',') + '#' : '') + lower;
     const cached = memo.get(key);
     if (cached) return cached;
     const pool = [];
-    for (const [cand, kind] of edits1(lower, code)) {
+    const bare = code !== 'ru' && code !== 'en' && latin.restores();
+    for (const [edit, kind] of edits1(lower, code)) {
       if (!allowedKind(kind, lower.length, cap)) continue;
       if (opts.kinds && !opts.kinds.includes(kind)) continue;
-      if (code === 'ru' && cand.replace(/ё/g, 'е') === lower.replace(/ё/g, 'е')) continue;
-      const z = strictZipf(code, cand, kind);
+      if (code === 'ru' && edit.replace(/ё/g, 'е') === lower.replace(/ё/g, 'е')) continue;
+      let cand = edit;
+      let z = strictZipf(code, cand, kind);
+      const full = bare && (z >= PARAMS.poolZipf || DRESSED.has(kind)) ? latin.dressed(cand, z) : null;
+      if (full && upper && !DRESSED.has(kind)) continue;
+      if (full) [cand, z] = full;
+      if (cand === lower) continue;
       if (z < PARAMS.poolZipf || rude(code, cand)) continue;
       if (cap && kind !== 'swap' && kind !== 'dupdel' && z < PARAMS.capFloor) continue;
-      pool.push({ cand, kind, z, score: z + PARAMS.bonus[kind] - (!cap && isName(code, cand) ? PARAMS.namePenalty : 0) });
+      if (kind === 'sound' && code === 'en' && lower.length < PARAMS.soundEnglish) continue;
+      if (first && kind === 'sound' && (z < PARAMS.capFloor || lower.length < PARAMS.soundStart)) continue;
+      if (first && !MISSPELT.has(kind) && (known > 0 || (z < PARAMS.capFloor && (surname || code !== 'ru')))) continue;
+      if (first && z < PARAMS.capFloor && isName(code, cand) && !(opts.place && isPlace(cand))) continue;
+      const entry = { cand, kind, z, score: z + PARAMS.bonus[kind] - (!cap && isName(code, cand) && !(opts.place && isPlace(cand)) ? PARAMS.namePenalty : 0) };
+      const twin = bare ? pool.findIndex(x => x.cand === cand) : -1;
+      if (twin < 0) pool.push(entry);
+      else if (pool[twin].score < entry.score) pool[twin] = entry;
     }
     const gap = known > 0 ? known + PARAMS.suspectGap : 0;
     const shortOk = x => {
@@ -1767,7 +2592,7 @@ const speller = (() => {
       if (cached2 || (opts.budget && opts.budget.left > 0)) {
         if (!cached2 && opts.budget) opts.budget.left--;
         const have = new Set(pool.map(x => x.cand));
-        const extra = twoEdit(lower, code).filter(x => !have.has(x.cand));
+        const extra = twoEdit(lower, code).filter(x => !have.has(x.cand) && !(first && x.z < PARAMS.capFloor && (surname || code !== 'ru' || isName(code, x.cand))));
         merged = pool.concat(extra).sort((a, b) => b.score - a.score || (a.cand < b.cand ? -1 : 1));
         if (PARAMS.autoTwo && (code === 'ru' || code === 'en' || PARAMS.autoTwoNative)) {
           if (fix) {
@@ -1781,6 +2606,13 @@ const speller = (() => {
       } else {
         complete = false;
       }
+    }
+    if (fix && code === 'en' && known === 0) {
+      const near = lower.length > 7 && (merged.find(x => x.cand === fix) || {}).kind === 'two' ? pool.filter(x => (x.kind === 'sound' || PARAMS.floorKindsEn.includes(x.kind)) && x.cand.slice(-2) === lower.slice(-2)) : [];
+      if (near.length === 1) fix = near[0].cand;
+      const top = merged.find(x => x.cand === fix) || {};
+      const next = merged.find(x => x.cand !== fix);
+      if (affixed(lower, fix, top.kind) || (PARAMS.gate && doubtful(lower.length, top.kind, top.z, next ? top.score - next.score : 9))) fix = null;
     }
     const options = merged.map(x => x.cand);
     const seen = new Set();
@@ -1802,16 +2634,39 @@ const speller = (() => {
     return result;
   }
 
+  const loudly = text => (pair.native() === 'el' ? text.toUpperCase().normalize('NFD').replace(/\u0301/g, '').normalize('NFC') : text.toUpperCase());
+
   function applyCase(orig, fixed) {
-    if (orig.length > 1 && orig === orig.toUpperCase()) return fixed.toUpperCase();
+    if (orig.length > 1 && orig === orig.toUpperCase()) return loudly(fixed);
     if (orig[0] !== orig[0].toLowerCase()) return fixed[0].toUpperCase() + fixed.slice(1);
     return fixed;
   }
 
+  const INITIAL = /(?:^|[^\p{L}])\p{Lu}$/u;
+  const ABBREVIATED = /(?:^|[^\p{L}])(?:г|гг|ул|им|проф|акад|д|стр|пр|пер|пл|оз|св|тов|гр|мр|др|доц|обл|с|пос|дер|ст|mr|mrs|ms|dr|prof|st|vs)$/iu;
+  const LISTING = /(?:т\. ?[деп]|и др|и пр|etc)$/i;
+
   function atSentenceStart(text, index) {
     let i = index - 1;
-    while (i >= 0 && /[\s"'«(\[]/.test(text[i])) i--;
-    return i < 0 || /[.!?…\n]/.test(text[i]);
+    while (i >= 0 && /[ \t\u00a0"'«“„(\[*_]/.test(text[i])) i--;
+    if (i < 0 || /[!?…\n\r]/.test(text[i])) return true;
+    if (text[i] === '.') {
+      const before = text.slice(Math.max(0, i - 12), i);
+      return LISTING.test(before) || !(INITIAL.test(before) || ABBREVIATED.test(before));
+    }
+    if (text[i] === ')') {
+      let open = 0;
+      for (let j = i; j >= 0 && i - j < 200 && text[j] !== '\n'; j--) {
+        if (text[j] === ')') open++;
+        else if (text[j] === '(' && --open === 0) return false;
+      }
+      return true;
+    }
+    if (/[-–—•·+>]/.test(text[i])) {
+      while (i >= 0 && /[-–—•·+> \t\u00a0]/.test(text[i])) i--;
+      return i < 0 || text[i] === '\n' || text[i] === '\r';
+    }
+    return text[i] === ':' || /[\p{Extended_Pictographic}\ufe0f\u200d]$/u.test(text.slice(Math.max(0, i - 1), i + 1));
   }
 
   const INFINITIVE_AFTER = new Set(('хочу хочешь хочет хотим хотите хотят хотел хотела хотели могу можешь можем можете могут мог могла могли '
@@ -1828,6 +2683,8 @@ const speller = (() => {
   const CHTOBY_NOT_BEFORE = new Set(['то', 'это', 'там', 'такое', 'ни']);
   const FINITE_OR_INF = /(?:ть|ться|ешь|ишь|ет|ит|ем|им|ете|ите|ют|ут|ят|ат|ется|ится|ются|утся|ятся|атся|л|ла|ло|ли|лся|лась|лось|лись)$/;
   const PO_DETERMINER = /^(?:котор|как|чь|эт|т|вс|одн|кажд|сам|данн|люб|никак|так|ин|друг|сво|мо|тво|наш|ваш)[а-яё]*$/;
+  const MINE_VIEW = /^(?:мо|тво|ваш|наш)ему$/;
+  const MINE_NEXT = new Set('я ты он она оно мы вы они это все всё там тут здесь тогда сейчас просто вообще лучше надо нужно можно нет да очень так уже именно в на у'.split(' '));
   const PO_ADVERB_OK = new Set(['иному', 'другому', 'своему', 'моему', 'твоему', 'нашему', 'вашему']);
   const CLOTHES = new Set(('платье платья куртку куртки курточку шапку шапки шапочку пальто брюки джинсы штаны шорты юбку юбки кофту кофты кофточку '
     + 'футболку футболки майку майки рубашку рубашки блузку блузки свитер свитера свитшот костюм костюмы пиджак жилет жилетку халат пижаму '
@@ -1843,7 +2700,7 @@ const speller = (() => {
   const TO_WORDS = 'кто|кого|кому|кем|ком|где|куда|откуда|почему|зачем|когда|какой|какая|какое|какие|какую|каким|какого|какому|чей|чья|чьё|чьи|что';
   const CHTO_TO_NEXT = new Set(['есть', 'же', 'что', 'как', 'за', 'ли', 'самое', 'самый', 'и', 'не', 'ни']);
   const PARTICIPLE = /(?:ущ|ющ|ащ|ящ|вш|енн|анн|янн|нн|ем[ыоа]|им[ыоа]|ом[ыоа]|ят[ыоа]|т[ыо][йем])/;
-  const NOT_ADVERB = new Set('много мало нужно надо видно слышно можно жаль было ясно должно давно сразу только просто легко трудно'.split(' '));
+  const NOT_ADVERB = new Set('много мало нужно надо видно слышно можно жаль было ясно должно сразу только просто легко трудно'.split(' '));
   const NOT_SEPARATE = new Set(['совсем', 'вовсе', 'далеко', 'отнюдь', 'ничуть', 'нисколько', 'ни', 'никак', 'никогда', 'отнюдь', 'вовсе', 'еще', 'ещё', 'уже', 'и', 'тоже', 'также']);
   const KAK_TO_NEXT = new Set('раз так странно не неловко вечером утром днём днем ночью летом зимой весной осенью сразу сам сама само сами иначе плохо хорошо слишком уж очень быстро незаметно непонятно криво'.split(' '));
   const AN_NEXT = new Set(['нет', 'нету', 'вот', 'глядь', 'глядишь', 'смотришь', 'и', 'уж', 'ведь', 'нет-нет']);
@@ -1909,15 +2766,16 @@ const speller = (() => {
       table.set(key.replace(/ +/g, ' '), data.phrases[key]);
     }
     const colloquial = new Map(Object.entries(data.colloquial || {}));
+    const context = new Map(Object.entries(data.context || {}));
     const keys = [...phrases.keys()].sort((x, y) => y.length - x.length || (x < y ? -1 : 1));
-    const parts = keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[ \\u00a0]+'));
+    const parts = keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[ \\u00a0]+').replace(/'/g, "['\\u2019]"));
     const first = new Map();
     keys.forEach((k, i) => {
       const run = (k.toLowerCase().match(/^[\p{L}\p{N}_]+/u) || [''])[0];
       if (!first.has(run)) first.set(run, []);
       first.get(run).push(i);
     });
-    return { table, words, phrases, colloquial, parts, first, re: keys.length ? phraseRegex(parts) : null };
+    return { table, words, phrases, colloquial, context, parts, first, re: keys.length ? phraseRegex(parts) : null };
   }
 
   function phraseRegex(parts) {
@@ -1958,7 +2816,8 @@ const speller = (() => {
         phraseCache.push({ re: null, pattern: source, flags: 'gi', fix, name, quick: [quickLetters(pattern), listQuick(pattern)].filter(Boolean) });
       }
     }
-    for (const file of PARAMS.misspell ? [`misspell_${pair.native()}.json`, 'misspell_en.json'] : []) {
+    const files = ['usage_en.json', `usage_${pair.native()}.json`, `misspell_${pair.native()}.json`, 'misspell_en.json'];
+    for (const file of PARAMS.misspell ? files : []) {
       let list = [];
       try {
         list = JSON.parse(store.text(file));
@@ -1967,10 +2826,108 @@ const speller = (() => {
       }
       for (const [pattern, fix, flags] of list) {
         const quick = listQuick(pattern);
-        if (quick || !file.endsWith('_en.json')) phraseCache.push({ re: null, pattern, flags: 'g' + flags, fix, name: 'list', backref: true, quick: quick ? [quick] : [] });
+        if (quick || !file.startsWith('misspell_en')) phraseCache.push({ re: null, pattern, flags: 'g' + flags.replace('x', ''), fix, name: file.startsWith('usage') ? 'usage' : 'list', backref: true, odd: flags.includes('x'), own: file === `usage_${pair.native()}.json` && !file.startsWith('usage_en') && pair.script(pair.native()) === 'Latin', foreign: file.startsWith('usage_en') && pair.latinOnly(), quick: quick ? [quick] : [] });
       }
     }
+    const words = needed(phraseCache, [`phrases_${pair.native()}.json`, ...files]);
+    phraseCache.forEach((r, i) => (r.needs = words[i]));
     return phraseCache;
+  }
+
+  function needs(pattern) {
+    let at = 0;
+    const cost = list => list.reduce((sum, w) => sum + 12 ** -w.length, 0);
+    const least = sets => sets.reduce((a, b) => (b && (!a || cost(b) < cost(a)) ? b : a), null);
+
+    function quantity() {
+      const m = /^(?:[?*+]|\{(\d+)(?:,\d*)?\})[?+]?/.exec(pattern.slice(at, at + 12));
+      if (!m) return 1;
+      at += m[0].length;
+      return m[0][0] === '+' || Number(m[1]) > 0 ? 2 : 0;
+    }
+
+    function either() {
+      const ways = [];
+      let open = true;
+      while (open) {
+        ways.push(row());
+        open = pattern[at] === '|';
+        if (open) at++;
+      }
+      return ways.some(w => !w) ? null : [...new Set(ways.flat())];
+    }
+
+    function row() {
+      const sets = [];
+      let runs = [''];
+      const close = () => {
+        if (runs.every(r => r.length >= 2)) sets.push(runs);
+        runs = [''];
+      };
+      const push = letters => {
+        const times = quantity();
+        if (!times || !letters || runs.length * letters.length > 12) {
+          close();
+          if (times && letters && letters.length <= 12) runs = letters.slice();
+          if (times === 2) close();
+          return;
+        }
+        runs = runs.flatMap(r => letters.map(l => r + l));
+        if (times === 2) {
+          const tail = letters.slice();
+          close();
+          runs = tail;
+        }
+      };
+      while (at < pattern.length && pattern[at] !== '|' && pattern[at] !== ')') {
+        const c = pattern[at];
+        if (c === '(') {
+          const m = /^\((?:\?(?:[:=!]|<[=!]|<[^>]*>))?/.exec(pattern.slice(at, at + 40));
+          at += m[0].length;
+          const inside = either();
+          at++;
+          const looks = /[=!]$/.test(m[0]);
+          const against = m[0].endsWith('!');
+          const times = looks ? 1 : quantity();
+          if (!looks) close();
+          if (!against && times && inside) sets.push(inside);
+        } else if (c === '[') {
+          let end = at + 1;
+          if (pattern[end] === '^') end++;
+          if (pattern[end] === ']') end++;
+          while (pattern[end] !== ']') end += pattern[end] === '\\' ? 2 : 1;
+          const inside = pattern.slice(at + 1, end);
+          at = end + 1;
+          push(/^[\p{L}'’]{1,4}$/u.test(inside) ? [...new Set([...inside.toLowerCase()])] : null);
+        } else if (c === '\\') {
+          const m = /^\\(?:[pP]\{[^}]*\}|u\{[^}]*\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)/s.exec(pattern.slice(at, at + 40));
+          at += m[0].length;
+          if (/^\\[bB]$/.test(m[0])) close();
+          else push(/^\\[^\p{L}\d]$/u.test(m[0]) ? [m[0][1]] : null);
+        } else if (c === '^' || c === '$') {
+          at++;
+          close();
+        } else {
+          at++;
+          push(c === '.' ? null : [c.toLowerCase()]);
+        }
+      }
+      close();
+      return least(sets);
+    }
+
+    const list = either();
+    return list && at >= pattern.length && list.every(w => w.length >= 2) ? list : null;
+  }
+
+  function needed(rules, files) {
+    return held('needs', files, () => rules.map(r => {
+      try {
+        return needs(r.pattern);
+      } catch {
+        return null;
+      }
+    }));
   }
 
   function listQuick(pattern) {
@@ -2006,6 +2963,14 @@ const speller = (() => {
     return best.length >= 2 ? best : null;
   }
 
+  function raised(found, fix) {
+    const letters = found.replace(/[^\p{L}]/gu, '');
+    const a = fix.search(/\p{L}/u);
+    if (!letters || a < 0 || letters[0] === letters[0].toLowerCase()) return fix;
+    if (letters.length > 1 && letters === letters.toUpperCase()) return fix.toUpperCase();
+    return fix.slice(0, a) + fix[a].toUpperCase() + fix.slice(a + 1);
+  }
+
   function expandFix(fix, m) {
     return fix.replace(/\$(\d)/g, (_, d) => m[Number(d)] || '');
   }
@@ -2015,6 +2980,7 @@ const speller = (() => {
     return m ? m[0].toLowerCase() : null;
   }
 
+  const LAUGH = /^(?=(?:.*х){2})[ахпвбмуыэеиігъь]{4,}$/i;
   const CURRENT_BEFORE = /^(?:сил[аеуыой]+|источник\w*|удар\w*|утечк\w*|потреблени\w*|величин\w*|частот\w*|плотност\w*|направлени\w*|подач\w*|переменного|постоянного|электрического)$/;
 
   function colloquialFix(code, word) {
@@ -2034,7 +3000,7 @@ const speller = (() => {
     const lower = text.toLowerCase();
     const hits = [];
     for (const r of rules) {
-      if (!r.quick.every(q => lower.includes(q))) continue;
+      if (!r.quick.every(q => lower.includes(q)) || (r.needs && !r.needs.some(q => lower.includes(q)))) continue;
       if (!r.re) {
         try {
           r.re = new RegExp(r.pattern, r.flags);
@@ -2050,17 +3016,20 @@ const speller = (() => {
           r.re.lastIndex++;
           continue;
         }
+        if ((r.own || r.foreign) && (latin.sentenceLang(text, m.index) === 'en') === r.own) continue;
+        if (r.odd && (lang.validWord(pair.native(), m[0]) || m[0] === m[0].toUpperCase() || !expandFix(r.fix, m).split(/[\s-]+/).every(w => w.length < 4 || knownWord(w)))) continue;
         hits.push({ s: m.index, e: m.index + m[0].length, found: m[0], fix: r.backref ? expandFix(r.fix, m) : r.fix, name: r.name, backref: r.backref });
       }
     }
     const taken = [];
     const kept = [];
-    for (const h of hits) {
+    for (const h of hits.filter(x => x.name === 'usage').concat(hits.filter(x => x.name !== 'usage'))) {
       if (taken.some(([a, z]) => h.s < z && a < h.e)) continue;
       taken.push([h.s, h.e]);
       kept.push(h);
     }
     const letter = new RegExp(`[${LETTER_CLASS()}]`);
+    const nouns = pair.native() === 'de' && text !== lower;
     const spans = [];
     for (const h of kept.sort((a, b) => a.s - b.s)) {
       let a = h.s;
@@ -2080,24 +3049,25 @@ const speller = (() => {
       let pos = sp.a;
       for (const h of sp.hits) {
         let fix = h.found.includes('ё') || h.found.includes('Ё') ? h.fix : h.fix.replace(/ё/g, 'е');
-        if (h.backref) fix = fix;
-        else if (h.found === h.found.toUpperCase() && h.found.length > 1 && h.found !== h.found.toLowerCase()) fix = fix.toUpperCase();
-        else if (h.found[0] !== h.found[0].toLowerCase()) fix = fix[0].toUpperCase() + fix.slice(1);
+        if (h.name === 'usage') fix = raised(h.found, fix);
+        else if (!h.backref && h.found === h.found.toUpperCase() && h.found.length > 1 && h.found !== h.found.toLowerCase()) fix = fix.toUpperCase();
+        else if (!h.backref && h.found[0] !== h.found[0].toLowerCase()) fix = fix[0].toUpperCase() + fix.slice(1);
         to += text.slice(pos, h.s) + fix;
         pos = h.e;
       }
       to += text.slice(pos, sp.z);
-      if (to.toLowerCase().replace(/ё/g, 'е') === from.toLowerCase().replace(/ё/g, 'е')) continue;
+      if (to.toLowerCase().replace(/ё/g, 'е') === from.toLowerCase().replace(/ё/g, 'е') && !(nouns && to !== from && sp.hits.every(h => h.name === 'usage'))) continue;
       const [x, y] = tokenBounds(text, sp.a, sp.z);
       if (SKIP_TOKEN_RE.test(text.slice(x, y))) continue;
-      if (from[0] !== from[0].toLowerCase() && from !== from.toUpperCase() && !atSentenceStart(text, sp.a)) continue;
+      const usage = sp.hits.some(h => h.name === 'usage');
+      if (from[0] !== from[0].toLowerCase() && from !== from.toUpperCase() && !(usage && pair.native() === 'de') && !atSentenceStart(text, sp.a)) continue;
       const toWords = to.split(/[\s-]+/).filter(Boolean);
-      const hyph = to.match(/([А-Яа-яЁё]+)-([А-Яа-яЁё]+)$/);
+      const hyph = usage ? null : to.match(/([А-Яа-яЁё]+)-([А-Яа-яЁё]+)$/);
       if (hyph && HYPHEN_PARTICLE.has(hyph[2].toLowerCase()) && !PARTICLE_HOSTS.test(hyph[1].toLowerCase())) continue;
-      if (!toWords.every(w => knownWord(w) || w.length === 1)) continue;
-      if (Boolean(slang) !== slangy(from)) continue;
+      if (!usage && !toWords.every(w => knownWord(w) || w.length === 1)) continue;
+      if (usage ? slang : Boolean(slang) !== slangy(from)) continue;
       const whole = sp.hits.every(h => h.name === 'words');
-      if (PARAMS.phrasesKnown && !/[\s-]/.test(from) && (whole ? lang.validWord(pair.codeOf(from), from) || knownZipf(pair.codeOf(from), from) >= PARAMS.phraseWordZipf : knownWord(from))) continue;
+      if (PARAMS.phrasesKnown && !/[\s-]/.test(from) && !usage && (whole ? lang.validWord(pair.codeOf(from), from) || knownZipf(pair.codeOf(from), from) >= PARAMS.phraseWordZipf : knownWord(from))) continue;
       changes.push({ from, to, index: sp.a, options: [], why: 'частая ошибка' });
     }
     return changes;
@@ -2116,13 +3086,217 @@ const speller = (() => {
     return [a, z];
   }
 
+  const PLACES = /^(?:росси[яиюей]|белорусси[яиюей]|таиланд|гава[йи]|сталлоне|андроид|малайзи|филиппин|аргентин|голланди|финлянди|екатеринбург|петербург|\S+ович[ауем]*$)/i;
+
   function ruleChange(text, found, to, index, nouns = false) {
     const initial = found[0];
-    if (!nouns && initial !== initial.toLowerCase() && found !== found.toUpperCase() && !atSentenceStart(text, index)) return null;
+    if (!nouns && initial !== initial.toLowerCase() && found !== found.toUpperCase() && !PLACES.test(to) && !atSentenceStart(text, index)) return null;
     if (found.length <= 3 && found.length > 1 && found === found.toUpperCase()) return null;
+    if (/^[A-Z]+$/.test(found) && /[\u0400-\u04ff]{3}/.test(text)) return null;
     const [a, z] = tokenBounds(text, index, index + found.length);
     if (SKIP_TOKEN_RE.test(text.slice(a, z))) return null;
-    return { from: found, to: applyCase(found, to), index, options: [], why: 'частая ошибка' };
+    const cased = applyCase(found, to);
+    return cased === found ? null : { from: found, to: cased, index, options: [], why: 'частая ошибка' };
+  }
+
+  const FEMININE_NEXT = /^[ \u00a0]+[а-яё]+(?:[ую]ю|[ую]|ь)(?![а-яё-])/i;
+  const ADJECTIVE_NEXT = /^[ \u00a0]+[а-яё]+(?:ое|ее|ую|юю|ые|ие|ий|ый|ой|ых|их|ого|его|ом|ем|ая|яя)(?![а-яё-])/i;
+  const PHRASE_BARS = [
+    [/^в (?:тихую|крутую|пустую|слепую|ручную|развалку|наглую|ничью|рассыпную|раскорячку)$/, null, FEMININE_NEXT],
+    [/^на совсем$/, null, ADJECTIVE_NEXT],
+    [/^не капли$/, /(?:^|[^а-яё])(?:бы|если|это|были|было)[ \u00a0]+$/i, null],
+    [/^во? (?:первых|вторых|третьих)$/, null, /^[ \u00a0]+[а-яё]+(?:ах|ях|их|ых)(?![а-яё-])/i],
+    [/^\S+ либо$/, null, /^[^.!?\n]{0,90}[, ]либо(?![а-яё])/i],
+    [/^под час$/, null, /^[ \u00a0]+пик/i],
+    [/^от роду не$/, /(?:лет|год[а-яё]*|месяц[а-яё]*|недел[а-яё]*|дн[а-яё]*|ему|ей|мне|им)[ \u00a0]+$/i, null],
+    [/^ни (?:кто|что|где|когда|куда|как|кого|чего|кому|чем)$/, null, /^[^.!?\n]{0,80},[ \u00a0]*ни(?![а-яё])/i],
+    [/^в правду$/, /(?:вер|игра|резал|смотр)[а-яё]*[ \u00a0]+$/i, /^[ \u00a0]+об?(?![а-яё])/i],
+    [/^в слух$/, /(?:превра|обрати|обраща)[а-яё]*[ \u00a0]+$/i, null],
+    [/^с права$/, null, /^[ \u00a0]+(?:голоса|собственности)/i],
+  ];
+
+  function attributive(joined, plain, next, adverb) {
+    const cp = PARAMS.ctx ? lang.corpus() : null;
+    if (!cp || !next || lang.zipf('ru', joined) < PARAMS.notRareZipf) return false;
+    if (adverb) return /(?:ан|ен|ён|ят|ыт|ут)[аоы]?$/.test(next) && lang.zipf('ru', joined) >= PARAMS.notJoinZipf;
+    const both = cp.count(`${joined} ${next}`);
+    return both >= PARAMS.notPairMin && both >= cp.count(`${plain} ${next}`);
+  }
+
+  function phraseBarred(key, text, from, to) {
+    for (const [name, before, after] of PHRASE_BARS) {
+      if (name.test(key) && ((before && before.test(text.slice(Math.max(0, from - 40), from))) || (after && after.test(text.slice(to, to + 100))))) return true;
+    }
+    return false;
+  }
+
+  const WASLA_RE = /(?<![\p{L}\p{M}\p{N}_-])(?:[وف]?[بلك]?(?:ال)?)إ[\u0621-\u064a]{2,}(?![\p{L}\p{M}\p{N}_-])/gu;
+
+  function wasla(text) {
+    const changes = [];
+    if (pair.native() !== 'ar') return changes;
+    for (const m of text.matchAll(WASLA_RE)) {
+      const to = m[0].replace('إ', 'ا');
+      const z = lang.zipf('ar', to);
+      if (z < PARAMS.waslaZipf || z - lang.zipf('ar', m[0]) < PARAMS.waslaGap || lang.zipf('ar', m[0].replace('إ', 'أ')) >= z) continue;
+      changes.push({ from: m[0], to, index: m.index, options: [], why: 'орфография' });
+    }
+    return changes;
+  }
+
+  const CONTRACTED = new Map(("don't doesn't didn't isn't aren't wasn't weren't can't couldn't wouldn't shouldn't won't haven't hasn't hadn't mustn't needn't ain't "
+    + "I'm I've I'll I'd you're you've you'll you'd he's she's it's that's what's there's here's who's where's how's let's they're they've they'll they'd "
+    + "we're we've we'll we'd could've would've should've might've must've it'll that'll he'll she'll").split(' ').map(w => [w.toLowerCase().replace("'", ''), w]));
+  const NEGATED = [...CONTRACTED.keys()].filter(k => k.endsWith('nt'));
+  const MISCONTRACTED = new Map(Object.entries({
+    "doesn't": 'dosent doesent dosnt doenst deosnt doestn doent doesntt', "didn't": 'didint diddnt dident dindt', "couldn't": 'coudnt culdnt couldt coulnt coudlnt couldent',
+    "shouldn't": 'shoudnt shuldnt shouldt shoulnt shoudlnt shouldent', "wouldn't": 'woudnt wuldnt wouldt woulnt woudlnt wouldent', "haven't": 'havnt',
+    "hasn't": 'hasent', "hadn't": 'hadent', "wasn't": 'wasent', "weren't": 'wernt', "aren't": 'arnt', "isn't": 'isint', "don't": 'dontt',
+  }).flatMap(([to, list]) => list.split(' ').map(w => [w, to])));
+  const SPLINTERED = new Map(Object.entries({ iam: "I'm", iv: "I've", iev: "I've", itss: "it's", your: "you're", youer: "you're", yourre: "you're", theyr: "they're", theyer: "they're", wer: "we're", dot: "don't", cat: "can't", ist: "isn't" }));
+  const MARKED_RE = /(?<![\p{L}\p{N}\p{M}'’`´‘;@#$&\/\\_.=<>-])([A-Za-z]{1,9})(['’`´‘;])([A-Za-z]{1,4})(?![\p{L}\p{N}\p{M}'’`´‘\/\\_=(<>-])/gu;
+  const PARTED_RE = /(?<![\p{L}\p{N}\p{M}'’`´‘@#$&\/\\_.=<>-])(don|doesn|didn|isn|aren|wasn|weren|can|couldn|wouldn|shouldn|won|haven|hasn|hadn)(?: ['’`´] ?| ?['’`´] )t(?![\p{L}\p{N}\p{M}'’`´‘\/\\_=(<>-])/giu;
+  const TRAILED_RE = /(?<![\p{L}\p{N}\p{M}'’`´‘"@#$&\/\\_.=<>-])([A-Za-z]{2,8})(['’`´])(?![\p{L}\p{N}\p{M}'’`´])/gu;
+  const BARE_RE = /(?<![\p{L}\p{N}\p{M}'’`´‘@#$&\/\\_.=<>-])[A-Za-z]{5,8}(?![\p{L}\p{N}\p{M}'’`´‘@\/\\_=(<>-])/gu;
+
+  function contracted(text) {
+    const changes = [];
+    if (!/[A-Za-z]t|[A-Za-z] ?['’`´‘;]/i.test(text)) return changes;
+    const english = at => !pair.latinOnly() || latin.sentenceLang(text, at) === 'en';
+    const put = (from, index, to, why) => {
+      if (from.replace(/’/g, "'") === to || from.replace(/’/g, "'").toLowerCase() === to.toLowerCase() || !english(index) || changes.some(c => c.index < index + from.length && index < c.index + c.from.length)) return;
+      changes.push({ from, to: to[0] === 'I' && from !== from.toUpperCase() ? to : applyCase(from, to), index, options: [], why });
+    };
+    for (const m of text.matchAll(MARKED_RE)) {
+      const letters = (m[1] + m[3]).toLowerCase();
+      const sure = CONTRACTED.get(letters) || MISCONTRACTED.get(letters) || (m[2] !== ';' && SPLINTERED.get(letters));
+      if (sure) put(m[0], m.index, sure, CONTRACTED.has(letters) ? 'апостроф' : 'опечатка');
+      else if (m[2] !== ';' && /t$/.test(letters) && letters.length > 3 && /n/.test(letters) && lang.zipf('en', `${m[1]}'${m[3]}`.toLowerCase()) < PARAMS.suspectZipfEn) {
+        const near = NEGATED.filter(k => distance(letters, k) === 1 && (letters.length > 4 || k.length === 4));
+        if (near.length === 1) put(m[0], m.index, CONTRACTED.get(near[0]), 'опечатка');
+      }
+    }
+    for (const m of text.matchAll(PARTED_RE)) put(m[0], m.index, CONTRACTED.get(m[1].toLowerCase() + 't'), 'лишний пробел');
+    for (const m of text.matchAll(TRAILED_RE)) {
+      const letters = m[1].toLowerCase();
+      if ((!NEGATED.includes(letters) && !/^(?:im|ive|youre|theyre|hes|thats|whats|theres)$/.test(letters)) || /(?:^|[\s(\[«"“])['’`´‘]\S/.test(text.slice(text.lastIndexOf('\n', m.index) + 1, m.index))) continue;
+      put(m[0], m.index, CONTRACTED.get(letters), 'апостроф');
+    }
+    for (const m of text.matchAll(BARE_RE)) if (MISCONTRACTED.has(m[0].toLowerCase())) put(m[0], m.index, MISCONTRACTED.get(m[0].toLowerCase()), 'опечатка');
+    return changes;
+  }
+
+  function slippedSpace(text) {
+    const changes = [];
+    const words = [...text.matchAll(/(?<![\p{L}\p{N}\p{M}'’@#\/\\_.=-])[A-Za-z]{1,14}(?![\p{L}\p{N}\p{M}'’`´;@\/\\_=(-])/gu)];
+    const freq = w => (w.length === 1 ? (/^[ai]$/i.test(w) ? 6 : 0) : CONTRACTED.has(w.toLowerCase()) ? 5.5 : lang.zipf('en', w.toLowerCase()));
+    for (let i = 0; i + 1 < words.length; i++) {
+      const [a, b] = [words[i][0], words[i + 1][0]];
+      const at = words[i].index;
+      if (words[i + 1].index !== at + a.length + 1 || text[at + a.length] !== ' ' || /[A-Z]/.test(a.slice(1) + b)) continue;
+      const own = Math.min(freq(a), freq(b));
+      if (own >= 3 || lang.zipf('en', (a + b).toLowerCase()) >= 3 || (a.length === 1 && freq(b) > 0) || (b.length === 1 && freq(a) > 0) || (b[0] === b[1] && freq(a) >= 4.5 && lang.zipf('en', b.slice(1)) >= 3) || /^don$/i.test(b)) continue;
+      const near = [[a.slice(0, -1), a.slice(-1) + b], [a + b[0], b.slice(1)]].filter(([x, y]) => x && y && freq(x) >= PARAMS.slipSpace && freq(y) >= PARAMS.slipSpace && !(b.length === 2 && y.length === 1) && !(a.length === 2 && x.length === 1))
+        .sort((x, y) => Math.min(freq(y[0]), freq(y[1])) - Math.min(freq(x[0]), freq(x[1])));
+      if (!near.length || (pair.latinOnly() && latin.sentenceLang(text, at) !== 'en')) continue;
+      changes.push({ from: `${a} ${b}`, to: `${near[0][0]} ${near[0][1]}`, index: at, options: [], why: 'пробел не там' });
+      i++;
+    }
+    return changes;
+  }
+
+  const AN_SOUND = /^(?:[ai]|o(?!ne(?!ir)|nce|ui)|e(?!u|w)|un(?!i|anim|esc)|uni(?:n|m(?!o)|d)|up|um[bp]|ul|ug|ush|utt|utm|ur[gbn]|uncle|hour|honest|honou?r|heir)/;
+  const A_SOUND = /^(?:[bcdfgjklmnpqrstvwyz]|h(?!our|on(?:est|ou?r)|eir|istor|otel|abit|yster|ero|eredit|allucin|erb|ypot|orr|armon|ebr|omage|tml|ttp)|uni(?!n|m|d)|us[aeiu]|ut[aeio]|ur[aeio]|ubi|uk[eru]|eu|ewe|one(?!ir)|once)/;
+  const ARTICLE_SKIP = new Set(('are and as at am is in it its if of on or into onto also again already although about above after across around among along against under until unless upon ie eg etc us up out off else ever even '
+    + 'always actually any another every each either all once ok okay oh eh uh um aka amp over other others an ii iii iv '
+    + 'mba nba nfl nhl nda nfc npc nft mvp mri rna rss rpg rtx sms sms sql ssd suv seo sos led lcd lte lgbt llc faq fbi fda fcc fps hiv hdmi hr hp html http mma mmo mit sat sas sap xml svg sdk smb smtp ssh ssl ftp mpeg mp3 mp4 nsfw nyc nyt nhs nsa nasdaq lan lsd lng nba msn msg mvc mdf rfid rsvp rv sim src std fyi fx fm').split(' '));
+  const LETTER_A = /(?:^|[^\p{L}])(?:vitamins?|grade|group|type|plan|hepatitis|class|section|option|series|team|side|part|point|case|step|column|row|key|note|figure|fig|table|appendix|exhibit|level|block|building|room|gate|version|variant|schedule|category|zone|form|model|line|student|person|player|user|company|letters?|and|or|be|to|between|capital|lowercase|uppercase|say|says|said|x|y|b|c|vs)[\s\u00a0]+$/iu;
+
+  function articles(text) {
+    const changes = [];
+    for (const m of text.matchAll(/(?<![\p{L}\p{N}\p{M}'’`"@#$&\/\\_.=<>*+-])(an?)([ \u00a0]+)([A-Za-z]+(?:[-'][A-Za-z]+)*)(?![\p{L}\p{N}\p{M}_@\/\\]|\.\p{L})/giu)) {
+      const [, article, , next] = m;
+      const an = article.length === 2;
+      const word = next.toLowerCase();
+      const [first] = word.split(/[-']/);
+      if (article === 'AN' || (next.length > 1 && next !== word && next.slice(1) !== next.slice(1).toLowerCase()) || first.length < 2 || !/[aeiouy]/.test(first)) continue;
+      if (/'/.test(word) && !/'s$/.test(word)) continue;
+      if (first === word ? ARTICLE_SKIP.has(word) || (lang.zipf('en', word) < (an ? (word.length < 4 ? 4.8 : 3.5) : 2.5) && !(word.length > 4 && lang.validWord('en', word))) : lang.zipf('en', first) < 3.5) continue;
+      if (an ? !A_SOUND.test(first) : !AN_SOUND.test(first)) continue;
+      if (!an && LETTER_A.test(text.slice(Math.max(0, m.index - 14), m.index))) continue;
+      if (article === 'A' && !atSentenceStart(text, m.index)) continue;
+      if (pair.latinOnly() && latin.sentenceLang(text, m.index) !== 'en') continue;
+      changes.push({ from: article, to: an ? article[0] : article + 'n', index: m.index, options: [], why: 'орфография' });
+    }
+    return changes;
+  }
+
+  const ONTO = new Set(['в', 'во', 'на', 'о', 'об']);
+  const THIS_AFTER = new Set('в на за через под про и а но или'.split(' '));
+  const NEITHER_NOR = new Set('о об обо за с со к ко у на по из от до для в во над под при через перед между'.split(' '));
+  const WHATEVER = /(?:^|[^\p{L}])(?:бы|что|чего|чему|кто|кого|кому|как|куда|где|когда|сколько|чей|чья|чьё|чье|чьи|как(?:ой|ая|ое|ие|ого|ую|им|их|ими)|ни)(?=[^\p{L}])[^.!?;]*$/iu;
+
+  const GOVERNS = /(?:^|[^\p{L}])(?:буд(?:у|ешь|ет|ем|ете|ут|ь|ьте)|с?мо(?:гу|жешь|жет|жем|жете|гут|г|гла|гло|гли|чь)|(?:за)?хо(?:чу|чешь|чет|тим|тите|тят|тел[аио]?|чется|телось)|долж(?:ен|на|но|ны)|над[оа]|нуж(?:ен|на|но|ны)|можно|нельзя|пора|лень|стал[аио]?|стан(?:у|ешь|ет|ем|ете|ут)|нач[аи]\p{L}+|продолж\p{L}+|перест\p{L}+|прекра[тщ]\p{L}+|реши\p{L}+|пыт?а\p{L}+|стара\p{L}+|уме\p{L}+|люб\p{L}+|способ\p{L}+|готов\p{L}*|чтобы?|прид[её]тся|пришлось|приходи\p{L}+|стои(?:т|ло)|следу\p{L}+|бы|давай(?:те)?|собира\p{L}+|намер\p{L}+|обяза\p{L}+|вынужд\p{L}+|разреш\p{L}+|запре\p{L}+|позвол\p{L}+|помо[гжч]\p{L}+|меша\p{L}+|как|куда|где|чем|зачем)(?=[^\p{L}])[^.!?;:,()]*$/iu;
+  const LOCATIVE = /(?:^|[^\p{L}])(?:во?|об?|на|при) \p{L}+(?:[ое]м|[ое]мся) [^.!?;:,()]*$/iu;
+  const MAYBE_AFTER = /(?:^|[.,!?;:()…\n—-]|(?:^|[^\p{L}])(?:а|и|но|или|да|ну|тут|там|вот|вдруг|хоть|же|ж|если|то|так|потом|тогда|еще|ещё|уже|просто|вообще)) *может +$/iu;
+
+  function unlikely(text, index, end, from, to, kind, before, after, over) {
+    if (/^об[ео]их$/i.test(from) && /^(?:нас|вас|них|их)$/i.test(before)) return true;
+    const head = text.slice(Math.max(0, index - 90), index);
+    if (/ем$/i.test(from) && /им$/i.test(to) && before === ',' && /(?:^|[^\p{L}])(?:об?|обо|во?|на|при)(?: [\p{L}-]+){1,4}, *$/iu.test(head)) return true;
+    if (kind === '_ите') return /^[^.!?;]*\?/.test(text.slice(end));
+    if (kind === '_ть') return before === 'может' && !/(?:^|[^\p{L}])не может +$/iu.test(head);
+    if (kind === '_т') return GOVERNS.test(head);
+    if (kind === '_е') return ONTO.has(before) && over < 2.5;
+    if (kind === '_ться') return before === 'может' && MAYBE_AFTER.test(head);
+    if (kind === '_тся') return GOVERNS.test(head);
+    if (kind === '_ие') return LOCATIVE.test(head) || /^(?:достойн|полн|лиш|заслужив|требующ)/.test(before);
+    if (to === 'этот') return !THIS_AFTER.has(before);
+    if (to === 'ни') return NEITHER_NOR.has(after) || /(?:^|[^\p{L}])ни(?: [\p{L}-]+){1,4} +$/iu.test(head);
+    if (/^ни$/i.test(from)) return to === 'не' && WHATEVER.test(head);
+    if (/^но$/i.test(from)) return before === ',' || before === '^' || before === '-';
+    if (/^был[ао]?$/.test(to)) return / и [\p{L}-]+ +$/u.test(head);
+    return to === 'себя' && after.startsWith('подобн');
+  }
+
+  const CLITICS = "(?:(?:ne|me|te|se|le|la|les|lui|leur|y|en|nous|vous) |[nmtsl]['’])*$";
+  const AFTER_TU = new RegExp(`(?:^|[^\\p{L}-])tu ${CLITICS}`, 'iu');
+  const AFTER_ILS = new RegExp(`(?:^|[^\\p{L}'’-])(?<!(?:entre|avec|chez|pour|sur|sans|par|comme|contre|vers|que|et|ou) )(?:ils|elles) ${CLITICS}`, 'iu');
+  const AFTER_QUI = /(?:^|[^\p{L}])(?:moi|toi|nous|vous)(?:[- ]même)?,? qui(?: [\p{L}']+){0,3} +$/iu;
+
+  function awkward(text, index, code, from, to, kind, before) {
+    if (code !== 'fr') return false;
+    const head = text.slice(Math.max(0, index - 60), index);
+    if (kind === '_pes') return !AFTER_TU.test(head);
+    if (kind === '_pent') return !/es?$/.test(from) || !AFTER_ILS.test(head);
+    return (to === 'là' && before === '-') || (from === 'as' && AFTER_TU.test(head)) || AFTER_QUI.test(head);
+  }
+
+  function confused(text, weak) {
+    const changes = [];
+    for (const code of new Set([pair.native(), 'en'])) {
+      const hits = near.scan(text, code, weak ? PARAMS.nearSlack : 0).filter(h => h.sure !== !!weak);
+      const lone = hits.length && code === 'en' && !pair.latinOnly() ? foreignLatin(text) : () => false;
+      for (const { from, to, index, before, after, over, kind } of hits) {
+        const end = index + from.length;
+        if ((from.length > 1 && from === from.toUpperCase()) || (/^\p{Lu}/u.test(from) && !atSentenceStart(text, index))) continue;
+        if (/[\p{L}\p{M}\p{N}_@#$&\/\\=<>*+~^`'’.-]$/u.test(text.slice(0, index).slice(-1)) || /^(?:[\p{L}\p{M}\p{N}_@#$&\/\\=<>*+~^`’'-]|\.[\p{L}\p{N}])/u.test(text.slice(end, end + 2))) continue;
+        if ((before === '"' && after === '"') || lone(index) || (pair.latinOnly() && latin.sentenceLang(text, index) !== code)) continue;
+        if (/^an$/i.test(from) && AN_SOUND.test(after)) continue;
+        if (code === 'ru' ? unlikely(text, index, end, from, to, kind, before, after, over) : awkward(text, index, code, from, to, kind, before)) continue;
+        if (/['’‘]$/.test(from) || (from === 'were' && /\b(?:if|wish(?:es|ed)?|though|suppose|supposing)\b[^.!?;]{0,40}$/i.test(text.slice(Math.max(0, index - 60), index)))) continue;
+        const fixed = applyCase(from, to);
+        changes.push(weak ? { from, index, options: [fixed], why: 'неоднозначно, не менял' } : { from, to: fixed, index, options: [], why: 'частая ошибка' });
+      }
+    }
+    return changes;
+  }
+
+  function englishAt(text, at) {
+    if (!pair.latinOnly() || pair.native() === 'en' || latin.sentenceLang(text, at) === 'en') return true;
+    const from = Math.max(...['.', '!', '?', '\n'].map(mark => text.lastIndexOf(mark, at - 1))) + 1;
+    const size = text.slice(at).search(/[.!?\n]/);
+    return (text.slice(from, size < 0 ? text.length : at + size).match(/[\p{L}\p{M}]+/gu) || []).length < 3;
   }
 
   function applyRules(text) {
@@ -2130,7 +3304,7 @@ const speller = (() => {
     const rules = loadRules();
     const taken = [];
     for (const code of Object.keys(rules)) {
-      if (!(SCRIPT[code] || SCRIPT.ru).test(code === 'en' ? text.toLowerCase() : text)) continue;
+      if (SCRIPT[code] && !SCRIPT[code].test(code === 'en' ? text.toLowerCase() : text)) continue;
       const own = rules[code];
       if (!own || !own.re) continue;
       const { phrases } = own;
@@ -2139,13 +3313,17 @@ const speller = (() => {
       re.lastIndex = 0;
       let m;
       while ((m = re.exec(text)) !== null) {
-        const key = m[0].toLowerCase().replace(/[ \u00a0]+/g, ' ');
-        const to = phrases.get(key);
-        if (to === undefined) continue;
-        if (to === key) {
+        const key = m[0].toLowerCase().replace(/[ \u00a0]+/g, ' ').replace(/\u2019/g, "'");
+        const plain = phrases.get(key);
+        if (plain === undefined) continue;
+        const to = m[0].includes('\u2019') ? plain.replace(/'/g, '\u2019') : plain;
+        if (plain === key) {
           taken.push([m.index, m.index + m[0].length]);
           continue;
         }
+        if (code === 'ru' && phraseBarred(key, text, m.index, m.index + m[0].length)) continue;
+        if (code === 'en' && (/^-\p{L}/u.test(text.slice(m.index + m[0].length, m.index + m[0].length + 2)) || /\p{L}-$/u.test(text.slice(Math.max(0, m.index - 2), m.index)))) continue;
+        if (code === 'en' && !englishAt(text, m.index)) continue;
         const c = ruleChange(text, m[0], to, m.index);
         if (!c) continue;
         changes.push(c);
@@ -2165,14 +3343,58 @@ const speller = (() => {
       const code = pair.codeOf(found);
       if (code === 'en' && !SCRIPT.en.test(found.toLowerCase())) continue;
       if (!rules[code]) continue;
-      const to = rules[code].words.get(found.toLowerCase());
+      const to = rules[code].words.get(found.toLowerCase()) || (code === 'ru' && found.includes('-') ? hyphenParts(found, rules[code].words) : undefined);
       if (to === undefined || taken.some(([a, z]) => m.index < z && a < m.index + found.length)) continue;
+      if (code === 'en' && !englishAt(text, m.index)) continue;
+      if (found.length < 3 && (!/^ +\p{L}/u.test(text.slice(m.index + found.length)) || /\d\s*$/.test(text.slice(Math.max(0, m.index - 12), m.index)))) continue;
       if (/^['’]\p{L}/u.test(text.slice(m.index + found.length)) || /\p{L}['’]$/u.test(text.slice(Math.max(0, m.index - 2), m.index))) continue;
+      if (/^груп$/i.test(found) && /(?:^|[^\p{L}])[\p{Lu}][\p{L}-]*[ \u00a0]+$/u.test(text.slice(Math.max(0, m.index - 40), m.index))) continue;
       const c = ruleChange(text, found, to, m.index, code === 'de' && /^\p{Lu}/u.test(to));
       if (c) changes.push(c);
     }
     changes.sort((x, y) => x.index - y.index);
     return changes;
+  }
+
+  const MANNERS = ('английски русски немецки французски украински китайски японски испански итальянски польски турецки чешски корейски арабски латински белорусски казахски татарски моему твоему своему нашему вашему другому'
+    + ' разному прежнему настоящему новому старому хорошему плохому видимому любому человечески дружески братски детски женски мужски взрослому честному быстрому доброму тихому умному свойски житейски царски домашнему'
+    + ' семейному нормальному простому легкому крупному мелкому серьезному деловому военному спортивному хозяйски армейски городски деревенски студенчески стариковски').split(' ');
+  let hyphenHeads = null;
+
+  function hyphenSides() {
+    if (hyphenHeads) return hyphenHeads;
+    hyphenHeads = { first: new Map(), last: new Map() };
+    for (const [key, mark] of loadCompounds()) {
+      const at = key.indexOf('-');
+      if (mark === '+' || mark === '=' || at < 0 || key.indexOf('-', at + 1) > 0) continue;
+      const [a, b] = [key.slice(0, at), key.slice(at + 1)];
+      for (const [map, x, y] of [[hyphenHeads.first, a, b], [hyphenHeads.last, b, a]]) {
+        if (!map.has(x)) map.set(x, []);
+        map.get(x).push(y);
+      }
+    }
+    return hyphenHeads;
+  }
+
+  function hyphenParts(found, words) {
+    const parts = found.split('-');
+    if (!parts.every(p => /^[а-яё]+$/i.test(p))) return undefined;
+    const fixed = parts.map(p => {
+      const to = p.length > 3 ? words.get(p.toLowerCase()) : undefined;
+      return to && /^[а-яё]+$/i.test(to) ? to : null;
+    });
+    if (fixed.some(Boolean)) return parts.map((p, i) => (fixed[i] ? applyCase(p, fixed[i]) : p)).join('-');
+    if (parts.length !== 2 || loadCompounds().has(found.toLowerCase().replace(/ё/g, 'е'))) return undefined;
+    const [a, b] = parts.map(p => p.toLowerCase().replace(/ё/g, 'е'));
+    const strange = w => w.length > 3 && strictZipf('ru', w) === 0 && !lang.validWord('ru', w);
+    const bent = (w, x) => /^(?:а|у|е|ы|и|я|ю|ь|ом|ем|ов|ев|ам|ям|ах|ях|ами|ями|ой|ей|ою)?$/.test(w.slice(x.replace(/[аяьйоеуыи]$/, '').length)) && w.startsWith(x.replace(/[аяьйоеуыи]$/, ''));
+    const near = (w, list) => ((list || []).some(x => bent(w, x)) ? [] : (list || []).filter(x => Math.abs(x.length - w.length) < 2 && distance([...w], x) === 1));
+    const { first, last } = hyphenSides();
+    const ends = a === 'по' ? MANNERS : PARTICLE_HOSTS.test(a) ? ['нибудь', 'либо', 'таки'] : [];
+    const tail = strange(b) ? near(b, (first.get(a) || []).concat(ends)) : [];
+    if (tail.length === 1) return `${parts[0]}-${applyCase(parts[1], tail[0])}`;
+    const head = strange(a) ? near(a, last.get(b)) : [];
+    return head.length === 1 ? `${applyCase(parts[0], head[0])}-${parts[1]}` : undefined;
   }
 
   let compoundCache = null;
@@ -2188,7 +3410,7 @@ const speller = (() => {
     }
     for (const line of raw.split('\n')) {
       if (!line) continue;
-      const mark = /[*+]$/.test(line) ? line.slice(-1) : '';
+      const mark = /[*+!=]$/.test(line) ? line.slice(-1) : '';
       compoundCache.set(mark ? line.slice(0, -1) : line, mark);
     }
     return compoundCache;
@@ -2199,7 +3421,7 @@ const speller = (() => {
     const lower = word.toLowerCase().replace(/ё/g, 'е');
     for (let i = 2; i <= lower.length - 2; i++) {
       const mark = table.get(lower.slice(0, i) + '-' + lower.slice(i));
-      if (mark !== undefined && mark !== '+') return word.slice(0, i) + '-' + word.slice(i);
+      if (mark !== undefined && mark !== '+' && mark !== '=') return word.slice(0, i) + '-' + word.slice(i);
     }
     return null;
   }
@@ -2214,7 +3436,7 @@ const speller = (() => {
   }
 
   function compoundAllowed(key, mark, parts) {
-    if (mark === '+') return true;
+    if (/[+!=]/.test(mark)) return true;
     const cp = lang.corpus();
     const h = cp ? cp.count(key) : 0;
     if (parts.length > 2) return h >= PARAMS.hyphenLongMin;
@@ -2222,6 +3444,63 @@ const speller = (() => {
     if (/[ое]$/.test(parts[0]) && lang.zipf('ru', parts[0]) > 0) return h >= PARAMS.hyphenAdverbMin && s <= h * PARAMS.hyphenAdverbRatio;
     if (mark === '*') return s === 0 || s <= h * PARAMS.hyphenRatio;
     return h >= PARAMS.hyphenDictMin && s <= h * PARAMS.hyphenDictRatio;
+  }
+
+  const BOUND = new Set(('авиа авто агро аква анти аудио аэро био вело видео взаимо водо воен газо гео гидро гипер глав гос дет евро загран земле зоо квази кардио кибер кино контр крипто лже макро'
+    + ' мед медиа мега недо метео микро моно мото мульти нано нац нейро нефте обще онко орг паро пед пере пищ пред полит порно проф псевдо психо пром радио сель сис снего соц спец спорт стерео строй суб супер'
+    + ' теле термо тех техно турбо ультра физ фарм фито хим хоз экзо эко экстра электро энерго этно вет лесо звуко пыле цвето свето').split(' '));
+  const BOUND_SOME = {
+    зар: /^плат/,
+    само: /^(?:оценк|изоляц|критик|защит|контрол|регуляц|дисциплин|анализ|реализац|деятельност|уверенн|обман|гипноз|суд|удовлетвор|достаточн|надеянн|влюбл)/,
+    ген: /^(?:дир|директор|прокур|подряд|план|штаб|инженер|консул)/,
+    гор: /^(?:совет|исполком|больниц|администраци|электро|поликлиник|прокур)/,
+    жил: /^площад/,
+    кап: /^(?:ремонт|строительств|вложени|затрат)/,
+    лен: /^област/,
+    мат: /^(?:капитал|част|помощ|анализ|ожидани|статистик|модел|плат)/,
+    меж: /^город$/,
+    мин: /^(?:оборон|труд|образовани|здрав|культур|юст|обр|фин|энерго|транс|природ|спорт|строй|сельхоз|ват)/,
+    обл: /^(?:исполком|администраци|совет|суд|центр|больниц|прокур|газ|энерго)/,
+    парт: /^(?:билет|актив|собрани|конференц)/,
+    поли: /^(?:клини|техн|граф|мер|этилен|уретан|пропилен|карбонат|глот|гон|неврит|метал)/,
+    рай: /^(?:центр|отдел|исполком|совет|администраци|больниц|прокур)/,
+    рос: /^(?:гварди|гвардее?ц|гвардей|нефт|реестр|атом|комнадзор|потребнадзор|стат|технадзор|телеком|банк|сельхоз|космос|природнадзор|молод|финмониторинг)/,
+    сан: /^(?:узел|узл|част|техник|инспекци|инструктор|обработ|книжк|станци|врач|эпид|контрол|пост|пропускник|пин)/,
+    сверх: /^(?:прибыль|разум|способност|держав|доходы$|человек$|человеком$|задач|[а-яё]+(?:ый|ий|ая|яя|ое|ее|ые|ие|ого|его|ому|ему|ой|ей|ую|юю|ых|их|ым|им|ыми|ими)$)/,
+    тепло: /^(?:снабжени|изоляци|обмен|потер|сет|провод|электро|энерг|ход|воз)/,
+    травм: /^пункт/,
+    тур: /^(?:фирм|операт|агент|индустри|баз|поездк|пут[её]вк|поход|слет|бизнес|пакет|групп|инструктор|маршрут)/,
+    фин: /^(?:план|отдел|директор|помощ|мониторинг|отчет|организаци|поддержк)/,
+    фото: /^(?:аппарат|сесси|отч[её]т|обо[ияе]|ателье|вспышк|альбом(?!а$|ов$)|галере[яюе]|охот|конкурс(?!а$|ов$)|модель|камер[аоу]|студи[яюе]|карточк[ауо]|печать|рамк[ауо]|съ[её]мк[ауо]|материал$|материалы|магазин|банк$|бумаг|корреспондент|коллаж|фиксаци|выставк[ауо]|архив$|редактор|шоп|репортаж)/,
+    худ: /^(?:рук|совет|фильм|школ)/,
+    цвет: /^мет$/,
+    юр: /^(?:лиц|фак|отдел|адрес|консульт|помощ|служб|компани)/,
+  };
+  const BOUND_SHORT = new Set(('детсад детдом медвуз главбух главгад главред гендир физлиц физмат физрук физфак физтех юрлиц юрфак спортзал спортпит спорткар супермен суперкар цветмет хозмаг санпин техред худрук минздрав минюст минфин'
+    + ' минобр сельхоз сельпо спецназ спецкор военком нефтебаз нефтегаз облсуд турбаз еврозон евротур промзон телешоу видеоигр видеоряд видеочат видеочип кинозал автобан автовоз автозак автошоу авиашоу авиабаз автобаз'
+    + ' зоосад микрочип микромир электроток электрокар электрошок электробус электрощит снегоход снегопад пароход паровоз теплоход тепловоз водопад лесоруб звукоряд пылесос светофор').split(' '));
+  const BOUND_NOT = new Set(('видео рядом,видео видео,супер компьютер,супер компьютера,супер компьютеры,супер класс,супер позиции,супер позиция,супер игра,мед ведь,мед лишь,мед веди,мед ведя,кино веду,тех ники,тех ник,тех нику').split(','));
+  const BOUND_NAMES = new Set(['гос', 'рос', 'мин', 'соц', 'лже']);
+
+  function boundJoin(a, b, text) {
+    const x = a.toLowerCase();
+    const y = b.toLowerCase();
+    if (!(BOUND_SOME[x] ? BOUND_SOME[x].test(y) : BOUND.has(x)) || BOUND_NOT.has(`${x} ${y}`)) return null;
+    if (a === a.toUpperCase() && b !== b.toUpperCase()) return null;
+    const joined = (x + y).replace(/ё/g, 'е');
+    if ((y.length < 4 && !BOUND_SHORT.has(joined)) || GLUE_TAILS.has(y) || GLUE_FREE.has(y) || (x !== 'рос' && lang.zipf('ru', joined) < PARAMS.poolZipf && !lang.validWord('ru', joined))) return null;
+    if (/^[А-ЯЁ][а-яё]/.test(b) && !BOUND_NAMES.has(x)) return null;
+    if (x === 'тех' && (!/^(?:поддержк|осмотр|процесс|паспорт|задани|обслуживани|надзор|персонал|отдел|регламент|документац|характеристик|карт|директор|центр|помощ|редактор|служб|ред)/.test(y) || /(?:[ои]в|ей|ий|ых|служб|карт|поддержек)$/.test(y))) return null;
+    if (x === 'теле' && /(?:^|[^а-яё])(?:в|о|на)[ \u00a0]$/i.test(text)) return null;
+    if ((x === 'мин' || x === 'евро') && /\d[ \u00a0]?$/.test(text)) return null;
+    const cp = lang.corpus();
+    if (cp && cp.count(`${x} ${y}`) > 3 * cp.count(joined) + 3) return null;
+    return b === b.toUpperCase() && a === a.toUpperCase() ? a + b : a + y;
+  }
+
+  function hyphened(key, joined) {
+    const cp = lang.corpus();
+    return Boolean(cp) && cp.count(key) > cp.count(joined.toLowerCase().replace(/ё/g, 'е'));
   }
 
   function compoundChanges(text, taken) {
@@ -2238,16 +3517,24 @@ const speller = (() => {
         if (group.some(t => !/^[а-яё]+$/i.test(t.word)) || group.some((t, k) => k > 0 && !/^[ \u00a0]$/.test(text.slice(group[k - 1].end, t.start)))) continue;
         const key = group.map(t => t.word.toLowerCase().replace(/ё/g, 'е')).join('-');
         const mark = table.get(key);
-        if (mark === undefined) continue;
         const start = group[0].start;
         const end = group[n - 1].end;
+        const joined = n === 2 && !/[+!=]/.test(mark || '') && !taken.some(([a, z]) => start < z && a < end) ? boundJoin(group[0].word, group[1].word, text.slice(Math.max(0, start - 6), start)) : null;
+        const allowed = mark !== undefined && compoundAllowed(key, mark, key.split('-'));
+        if (joined === null && !allowed) continue;
+        if (joined !== null && !(allowed && hyphened(key, joined))) {
+          out.push({ from: text.slice(start, end), to: joined, index: start, options: [], why: 'пишется слитно' });
+          i++;
+          break;
+        }
         const same = (t, w) => t && t.word.toLowerCase() === w.toLowerCase();
         if (same(tokens[i + n], group[n - 1].word) || same(tokens[i - 1], group[0].word)) continue;
-        if (taken.some(([a, z]) => start < z && a < end) || !compoundAllowed(key, mark, key.split('-'))) continue;
         const words = group.map(t => t.word);
-        const to = mark === '+' ? words.join('') : words.join('-');
+        if (taken.some(([a, z]) => start < z && a < end) || (mark === '!' && n === 2 && /^[А-ЯЁ][а-яё]/.test(words[1]) && words[1].toLowerCase() !== 'яга')) continue;
+        const solid = mark === '+' || mark === '=';
+        const to = !solid ? words.join('-') : words[0] === words[0].toUpperCase() ? words.join('') : words[0] + words.slice(1).join('').toLowerCase();
         if (mark === '+' && lang.zipf('ru', to.toLowerCase()) < PARAMS.poolZipf) continue;
-        out.push({ from: text.slice(start, end), to, index: start, options: [], why: mark === '+' ? 'пишется слитно' : 'пишется через дефис' });
+        out.push({ from: text.slice(start, end), to, index: start, options: [], why: solid ? 'пишется слитно' : 'пишется через дефис' });
         i += n - 1;
         break;
       }
@@ -2261,9 +3548,16 @@ const speller = (() => {
   }
 
   function wordBefore(text, to) {
-    const m = text.slice(0, to).match(/([\p{L}-]+)[\s,;:]*$/u);
+    const m = text.slice(Math.max(0, to - 60), to).match(/([\p{L}-]+)[\s,;:]*$/u);
     return m ? m[1].toLowerCase() : '';
   }
+
+  const STRAY_AFTER = new Set('ввиду вкратце вроде всегда вообще вокруг вместо вместе вдруг вполне вовсе'.split(' '));
+  const WITH_O = {
+    в: /^(?:[вф][^аеёиоуыэюяй]|льд|(?:мне|многи[ехм]|многими|многое|многом|рт[уеы]|сне|лб[уы]|[рл]жи|мгл[еуы]|мху|мрак[еу]?|двор[ея]?|дворы|дворах|дворец|дворц(?:е|ы|ах)|сколько|что|благо)$)/,
+    с: /^(?:[сзшж][^аеёиоуыэюяй]|щ|вс(?:[еёя]|ю$)|льд|льв|льн|лж|вчера|(?:мной|мною|мне|многи[ехм]|многими|времен|времени|временем|вторник[ау]|вторым|второго|второй|вторыми|вторых|вкусом|вкуса|вкусами|лб[ао]м?|рт[ао]м?|дна)$)/,
+    к: /^(?:вс(?:[еёя]|ю$)|вчераш|вторник|льд|(?:мне|мной|многи[ехм]|многими|многому|второму|второй|вторым|дну|сну|рту|лбу|льву)$)/,
+  };
 
   const CONCESSIVE = 'кто|что|где|куда|откуда|когда|как|сколько|какой|какая|какое|какие|какую|каким|какими|каком|каких|какого|какому|чей|чья|чьё|чье|чьи|кого|кому|кем|чем|чего|чём';
   const CONC_RE = new RegExp('(?<![\\p{L}\\p{N}_-])(' + CONCESSIVE + ')[ \\u00a0]+бы[ \\u00a0]+((?:[а-яё]+[ \\u00a0]+){0,2}?)(не)[ \\u00a0]+([а-яё]+)', 'giu');
@@ -2311,7 +3605,9 @@ const speller = (() => {
     return CLOTHES.has(next[i]);
   }
 
-  const LENGTH_ADJ_BEFORE = new Set(['слишком', 'очень', 'так', 'чересчур', 'довольно', 'достаточно', 'немного', 'слегка', 'не', 'была', 'будет', 'стала']);
+  const LENGTH_ADJ_BEFORE = new Set(['слишком', 'очень', 'так', 'чересчур', 'довольно', 'достаточно', 'немного', 'слегка', 'настолько', 'весьма', 'не', 'была', 'были', 'будет', 'будут', 'стала', 'стали']);
+  const NEGATIVE_BEFORE = /(?:^|[^а-яё])(?:ни(?:кто|кого|кому|кем|что|чего|чему|чем|где|куда|откуда|когда|чуть|сколько|как(?:ой|ая|ое|ие|их|им|ими|ого|ому|ом|ую)?)|отнюдь|вовсе|далеко|разве|неужели|неужто)(?![а-яё])[^,.;:!?\n]{0,30}$/i;
+  const MONEY_BEFORE = /(?:поступ|перевод|перевед|перевел|перевё|перечисл|зачисл|внес|внёс|положи|клад|деньг|денег|средств|рубл|доллар|миллион|миллиард|банковск|плат[её]ж|пополн|списа|закин|скин|выплат|транш|направл)[а-яё]*(?![а-яё])[^,.!?\n]{0,60}$/i;
   const HARDLY_BEFORE = new Set(['далеко', 'отнюдь', 'вовсе', 'ничуть', 'нисколько']);
   const ACCOUNT_OF = new Set(['карты', 'карточки', 'банка', 'телефона', 'мобильного', 'компании', 'фирмы', 'клиента', 'получателя', 'продавца', 'магазина', 'организации',
     'кошелька', 'депозита', 'вклада', 'абонента', 'номера', 'предприятия', 'государства', 'бюджета', 'фонда', 'партии', 'отправителя', 'владельца', 'заказчика', 'покупателя']);
@@ -2330,6 +3626,7 @@ const speller = (() => {
   }
 
   function halfNoun(x) {
+    if (x.length < 3) return false;
     const lower = x.toLowerCase();
     return /[аяыи]$/.test(lower) && !ADJECTIVAL.test(lower) && !FINITE_OR_INF.test(lower) && !HALF_SKIP.has(lower) && strictZipf('ru', lower) >= PARAMS.poolZipf;
   }
@@ -2378,8 +3675,34 @@ const speller = (() => {
     return changes;
   }
 
-  function contextRules(text) {
+  const ORDINAL_END = { й: 'й', ый: 'й', ой: 'й', ий: 'й', я: 'я', ая: 'я', яя: 'я', е: 'е', ое: 'е', ее: 'е', ые: 'е', ие: 'е', го: 'го', ого: 'го', его: 'го', му: 'му', ому: 'му', ему: 'му', ым: 'м', ом: 'м', ем: 'м', ю: 'ю', ую: 'ю', юю: 'ю', х: 'х', ых: 'х', их: 'х', ыми: 'ми', ими: 'ми', ух: 'х', ех: 'х', ёх: 'х' };
+  const ORDINAL_RE = new RegExp(`(?<![\\p{L}\\p{N}.,:/_№#*+=-])(\\d{1,4})(-?)(${Object.keys(ORDINAL_END).sort((a, b) => b.length - a.length).join('|')})(?![\\p{L}\\p{N}_-])`, 'gu');
+  const COUNTED = /^[ \u00a0]+[а-яё]*(?:ов|ев|ей|ах|ях|лет|раз|недель|минут|секунд|суток|тысяч|часа|ых|их)(?![а-яё])/i;
+  const DECADE_BEFORE = /(?:^|[^а-яё])(?:в|начал[аоеу]|конц[аеу]|середин[аеыу]|до|с|из|от|после|дал[её]ких|лихих|наших|тех)[ \u00a0]+$/i;
+  const MEASURED = /(?<![\p{L}\p{N}.,:/_№#*+=-])(\d{1,6})(лет|год(?:а|у|ов|ах)?|день|дн(?:я|ей|ях)|час(?:а|ов)?|минут[аыу]?|секунд[аыу]?|недел[яьюи]|недель|месяц(?:а|ев|ах)?|раза?|рубл(?:ь|я|ей|ях)|копе(?:йка|йки|ек)|доллар(?:а|ов)?|баксов|евро|человека?|тысяч[аиу]?|процент(?:а|ов)?|метр(?:а|ов)?|километр(?:а|ов)?|градус(?:а|ов)?|литр(?:а|ов)?|тонн[аы]?|штук[аи]?|этаж(?:а|ей)?|класс(?:а|ов|е)?|января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)(?![\p{L}\p{N}_-])/giu;
+
+  function numberEndings(text) {
     const changes = [];
+    let m;
+    ORDINAL_RE.lastIndex = 0;
+    while ((m = ORDINAL_RE.exec(text)) !== null) {
+      const [all, n, dash, end] = m;
+      const to = ORDINAL_END[end];
+      const after = text.slice(m.index + all.length);
+      if (dash && to === end) continue;
+      const decade = /^(?:[6-9]0|1[89]\d0|20[0-2]0)$/.test(n) || (/^[2-5]0$/.test(n) && (/^[ \u00a0]+(?:год|гг)/i.test(after) || DECADE_BEFORE.test(text.slice(Math.max(0, m.index - 24), m.index))));
+      if (end === 'х' && !decade && !(/^[234]$/.test(n) && COUNTED.test(after))) continue;
+      if (/^[уеё]х$/.test(end) && !/^[234]$/.test(n)) continue;
+      if (end === 'е' && !/^[2-9]0$|\d\d\d0$/.test(n) && !/^[ \u00a0]+[а-яё]/i.test(after)) continue;
+      changes.push({ from: all, to: `${n}-${to}`, index: m.index, options: [], why: dash ? 'орфография' : 'число со словом пишется через дефис' });
+    }
+    MEASURED.lastIndex = 0;
+    while ((m = MEASURED.exec(text)) !== null) changes.push({ from: m[0], to: `${m[1]} ${m[2]}`, index: m.index, options: [], why: 'пропущен пробел' });
+    return changes;
+  }
+
+  function contextRules(text) {
+    const changes = numberEndings(text);
     const first = /(?<![\p{L}\p{N}_-])(в)([ \u00a0]+)(первые)(?![\p{L}\p{N}_-])/giu;
     let fm;
     while ((fm = first.exec(text)) !== null) {
@@ -2387,7 +3710,8 @@ const speller = (() => {
       const next = wordsAfter(text, end, 1)[0];
       const cp = PARAMS.ctx ? lang.corpus() : null;
       let fix;
-      if (next === undefined || /^[ \u00a0]*[,.;:!?…)]/.test(text.slice(end))) fix = true;
+      if (/^[ \u00a0]+\d/.test(text.slice(end))) fix = false;
+      else if (next === undefined || /^[ \u00a0]*[,.;:!?…)]/.test(text.slice(end))) fix = true;
       else if (cp && cp.count('первые ' + next) + cp.count('впервые ' + next) > 0) fix = cp.count('впервые ' + next) > cp.count('первые ' + next);
       else fix = FIRST_VERB.test(next) && !ADJECTIVAL.test(next);
       if (fix) changes.push({ from: fm[0], to: applyCase(fm[1], 'впервые'), index: fm.index, options: [], why: 'пишется слитно' });
@@ -2414,6 +3738,8 @@ const speller = (() => {
       const word = fm[3].toLowerCase();
       if (fm[2] && (/^(?:летн|дневн)/.test(word) || (/^часов/.test(word) && !/(?:ой|ая|ое|ую|ого|ом|ому)$/.test(word)))) continue;
       if (/^[A-ZА-ЯЁ]$/.test(fm[1]) && !word.startsWith('образн')) continue;
+      if (/^ядерн/.test(word) && fm[2] && !/^[ \u00a0]+(?:проц|чип|cpu|камен|камн|машин|сервер|intel|amd|ryzen|xeon|snapdragon|снап|интел|райзен|ксеон|арм|arm|систем|комп|пк|нот|ноут)/i.test(text.slice(fm.index + fm[0].length))) continue;
+      if (/^процентн/.test(word) && /^[ \u00a0]+пункт/i.test(text.slice(fm.index + fm[0].length))) continue;
       if (/^[А-ЯЁ]$/.test(fm[1]) && fm[2] && atSentenceStart(text, fm.index)) continue;
       if (!/^(?:лети|образн|дюймов|процентн|этажн|комнатн|кратн|градусн|тысячн|миллионн|миллиардн)/.test(word) && ['пяти', 'двух', 'трех', 'десяти', 'сто', 'много', 'одно'].every(n => strictZipf('ru', n + word) < PARAMS.poolZipf)) continue;
       changes.push({ from: fm[0], to: fm[1] + '-' + fm[3], index: fm.index, options: [], why: 'число со словом пишется через дефис' });
@@ -2426,14 +3752,15 @@ const speller = (() => {
       if (parts.some(x => x !== parts[0] && x.toLowerCase() !== word)) continue;
       changes.push({ from: fm[0], to: parts.join('-'), index: fm.index, options: [], why: 'повтор слова для усиления пишется через дефис' });
     }
-    const length = /(?<![\p{L}\p{N}_-])(длинна|длинной|длинну|длинне)(?![\p{L}\p{N}_-])/giu;
+    const length = /(?<![\p{L}\p{N}_-])(длинна|длинны|длинной|длинну|длинне)(?![\p{L}\p{N}_-])/giu;
     while ((fm = length.exec(text)) !== null) {
       const word = fm[1].toLowerCase();
       const before = wordBefore(text, fm.index);
       const after = text.slice(fm.index + fm[0].length);
       if (word === 'длинна' && LENGTH_ADJ_BEFORE.has(before)) continue;
+      if (word === 'длинны' && (LENGTH_ADJ_BEFORE.has(before) || /[ыи]$/.test(before))) continue;
       if (word === 'длинной' && !/^[ \u00a0]+(?:\d|около|до|примерно|почти|более|менее|больше|меньше|не\s+более|в\s+\d)/iu.test(after)) continue;
-      const to = { длинна: 'длина', длинной: 'длиной', длинну: 'длину', длинне: 'длине' }[word];
+      const to = { длинна: 'длина', длинны: 'длины', длинной: 'длиной', длинну: 'длину', длинне: 'длине' }[word];
       changes.push({ from: fm[0], to: applyCase(fm[0], to), index: fm.index, options: [], why: 'длина (существительное) с одной н' });
     }
     const pleased = /(?<![\p{L}\p{N}_-])(не)[ \u00a0]+(доволен|довольна|довольны)(?![\p{L}\p{N}_-])/giu;
@@ -2446,7 +3773,7 @@ const speller = (() => {
     const account = /(?<![\p{L}\p{N}_-])(на)[ \u00a0]+(сч[её]т)[ \u00a0]+([а-яё]+)(?![\p{L}\p{N}_-])/giu;
     while ((fm = account.exec(text)) !== null) {
       const next = fm[3].toLowerCase();
-      if (ACCOUNT_OF.has(next) || !/(?:а|я|ы|и|у|ю|ов|ев|ей|ого|его|ой|ей|ых|их)$/.test(next) || strictZipf('ru', next) < PARAMS.poolZipf) continue;
+      if (ACCOUNT_OF.has(next) || MONEY_BEFORE.test(text.slice(Math.max(0, fm.index - 90), fm.index)) || !/(?:а|я|ы|и|у|ю|ов|ев|ей|ого|его|ой|ей|ых|их)$/.test(next) || strictZipf('ru', next) < PARAMS.poolZipf) continue;
       const head = text.slice(fm.index, fm.index + fm[0].length - fm[3].length).replace(/[ \u00a0]+$/, '');
       changes.push({ from: head, to: applyCase(fm[1], 'на') + fm[2].toLowerCase(), index: fm.index, options: [], why: '«насчёт» (о чём-то) пишется слитно' });
     }
@@ -2489,7 +3816,7 @@ const speller = (() => {
     while ((m = hyph.exec(text)) !== null) {
       const a = m[1].toLowerCase();
       const b = m[2].toLowerCase();
-      if (HYPHEN_PARTICLE.has(b) || HYPHEN_PREFIX.has(a)) continue;
+      if (HYPHEN_PARTICLE.has(b) || HYPHEN_PREFIX.has(a) || (m[2][0] !== b[0] && m[1] !== m[1].toUpperCase())) continue;
       const joined = a + b;
       if (lang.zipf('ru', joined) < PARAMS.hyphenZipf) continue;
       const [x, y] = tokenBounds(text, m.index, m.index + m[0].length);
@@ -2527,17 +3854,18 @@ const speller = (() => {
     while ((m = glue.exec(text)) !== null) {
       const left = m[1].toLowerCase();
       if (left.length < 2 || left === m[2].toLowerCase() || (m[2].toLowerCase() === 'что' && left === 'кое')) continue;
+      if (m[2] !== m[2].toLowerCase() && m[1] !== m[1].toUpperCase()) continue;
       if (bound(m.index, m.index + m[0].length)) continue;
       changes.push({ from: m[0], to: m[1] + ' ' + m[2], index: m.index, options: [], why: 'пишется раздельно' });
     }
     const twice = /(?<![\p{L}\p{N}_-])(в|во|на|с|со|к|ко|у|по|за|из|от|до|для|при|об|обо|без|под|над|про|через|и|или|но|the|a|an|to|of|in|and|on|for|at|with|from|by)([ \u00a0]+)(\1)(?![\p{L}\p{N}_-])/giu;
     while ((m = twice.exec(text)) !== null) {
-      if (m[1].toLowerCase() !== m[3].toLowerCase() || bound(m.index, m.index + m[0].length)) continue;
+      if (m[1].toLowerCase() !== m[3].toLowerCase() || (m[3].length === 1 && m[3] !== m[3].toLowerCase() && m[1] !== m[3]) || bound(m.index, m.index + m[0].length)) continue;
       changes.push({ from: m[0], to: m[1], index: m.index, options: [], why: 'повтор слова' });
     }
     const an = /(?<![\p{L}\p{N}_-])(ан)([ \u00a0]+)([а-яё]+)/giu;
     while ((m = an.exec(text)) !== null) {
-      if (AN_NEXT.has(m[3].toLowerCase()) || bound(m.index, m.index + m[1].length)) continue;
+      if (AN_NEXT.has(m[3].toLowerCase()) || (m[1] === 'Ан' && !atSentenceStart(text, m.index)) || (m[1] === 'АН' && (/[а-яё]{3}/.test(text) || /ССР$/.test(m[3]))) || bound(m.index, m.index + m[1].length)) continue;
       changes.push({ from: m[1], to: applyCase(m[1], 'на'), index: m.index, options: [], why: 'опечатка' });
     }
     const during = /(?<![\p{L}\p{N}_-])(в[ \u00a0]+)(течении)([ \u00a0]+)([а-яё]+|\d)/giu;
@@ -2552,23 +3880,29 @@ const speller = (() => {
       if (lang.zipf('ru', fixed.toLowerCase()) < PARAMS.poolZipf || bound(m.index, m.index + m[0].length)) continue;
       changes.push({ from: word, to: applyCase(word, fixed), index: m.index + m[1].length + m[2].length, options: [], why: 'окончание после «' + m[1].toLowerCase() + '»' });
     }
+    const poKnown = adj => {
+      const cp = PARAMS.ctx ? lang.corpus() : null;
+      return adj[0] === adj[0].toLowerCase() && (!cp || cp.count('по-' + adj.replace(/ё/g, 'е')) >= PARAMS.poAdverbMin);
+    };
     const poAdverb = /(?<![\p{L}\p{N}_-])по([а-яё]{2,}(?:ому|ему))(?![\p{L}\p{N}_-])/giu;
     while ((m = poAdverb.exec(text)) !== null) {
       const whole = m[0].toLowerCase();
       if (knownZipf('ru', whole) >= PARAMS.suspectZipf || lang.validWord('ru', whole) || lang.zipf('ru', m[1].toLowerCase()) < PARAMS.poolZipf) continue;
-      if (PO_DETERMINER.test(m[1].toLowerCase()) && !PO_ADVERB_OK.has(m[1].toLowerCase())) continue;
+      if ((PO_DETERMINER.test(m[1].toLowerCase()) && !PO_ADVERB_OK.has(m[1].toLowerCase())) || !poKnown(m[1])) continue;
       if (bound(m.index, m.index + m[0].length)) continue;
       changes.push({ from: m[0], to: m[0].slice(0, 2) + '-' + m[1], index: m.index, options: [], why: 'пишется через дефис' });
     }
     const poSpace = /(?<![\p{L}\p{N}_-])(по)([ \u00a0]+)([а-яё]{2,}(?:ому|ему))(?![\p{L}\p{N}_-])/giu;
     while ((m = poSpace.exec(text)) !== null) {
       const adj = m[3].toLowerCase();
-      if ((PO_DETERMINER.test(adj) && !PO_ADVERB_OK.has(adj)) || lang.zipf('ru', adj) < PARAMS.poolZipf) continue;
+      if ((PO_DETERMINER.test(adj) && !PO_ADVERB_OK.has(adj)) || lang.zipf('ru', adj) < PARAMS.poolZipf || !poKnown(m[3])) continue;
       const end = m.index + m[0].length;
       const next = wordsAfter(text, end, 1)[0];
+      if (/(?:^|[^а-яё])по[ \u00a0]+одно(?:му|й)(?![а-яё])[^.!?\n]*$/i.test(text.slice(Math.max(0, m.index - 160), m.index)) || /^,[ \u00a0]+[а-яё]+(?:ому|ему)(?![а-яё])/i.test(text.slice(end))) continue;
       const punct = /^[ \u00a0]*(?:[,.;:!?…)]|$)/.test(text.slice(end));
-      const verb = next !== undefined && (next === 'не' || (FINITE_OR_INF.test(next) && !ADJECTIVAL.test(next)));
-      if ((!punct && !verb) || bound(m.index, end)) continue;
+      const verb = next !== undefined && (next === 'не' || ((FINITE_OR_INF.test(next) || next.endsWith('ся')) && !ADJECTIVAL.test(next)));
+      const view = MINE_VIEW.test(adj) && MINE_NEXT.has(next) && !/(?:ому|ему|у|ю)$/.test(wordsAfter(text, end, 2)[1] || '');
+      if ((!punct && !verb && !view) || bound(m.index, end)) continue;
       changes.push({ from: m[0], to: m[1] + '-' + m[3], index: m.index, options: [], why: 'пишется через дефис' });
     }
     const poHyphen = /(?<![\p{L}\p{N}_-])(по)-([а-яё]{3,})(?![\p{L}\p{N}_-])/giu;
@@ -2585,7 +3919,7 @@ const speller = (() => {
     const stray = /(?<![\p{L}\p{N}_;:/.-])([A-Za-z]+);([A-Za-z]+)(?![\p{L}\p{N}_;:/.-])/gu;
     while ((m = stray.exec(text)) !== null) {
       const joined = m[1] + m[2];
-      if (lang.zipf('en', joined) < PARAMS.poolZipf || (lang.zipf('en', m[1]) >= PARAMS.poolZipf && lang.zipf('en', m[2]) >= PARAMS.poolZipf)) continue;
+      if (CONTRACTED.has(joined.toLowerCase()) || lang.zipf('en', joined) < PARAMS.poolZipf || (lang.zipf('en', m[1]) >= PARAMS.poolZipf && lang.zipf('en', m[2]) >= PARAMS.poolZipf)) continue;
       if (bound(m.index, m.index + m[0].length)) continue;
       changes.push({ from: m[0], to: joined, index: m.index, options: [], why: 'лишняя клавиша' });
     }
@@ -2603,7 +3937,7 @@ const speller = (() => {
       const end = index + from.length;
       const next = wordsAfter(text, end, 6);
       const cp = PARAMS.ctx ? lang.corpus() : null;
-      if (/^[ \u00a0]*[,.!?…:;-]/.test(text.slice(end)) || !next.length || next.includes('как') || (/о$/.test(next[0]) && (!cp || cp.count('так ' + next[0]) >= PARAMS.alsoAdverbMin)) || ['и', 'самое', 'самый', 'самая', 'самые', 'же'].includes(next[0]) || bound(index, end)) continue;
+      if (/^[ \u00a0]*[,.!?…:;-]/.test(text.slice(end)) || !next.length || next.includes('как') || (/о$/.test(next[0]) && (!cp || cp.count('так ' + next[0]) >= PARAMS.alsoAdverbMin)) || ['и', 'самое', 'самый', 'самая', 'самые', 'же'].includes(next[0]) || (/(?:л[аои]?|[еёуюия]т|н[аоы]?|л[аои]?с[ья]|тся)$/.test(next[0]) && next.slice(1, 3).includes('и')) || bound(index, end)) continue;
       changes.push({ from, to: applyCase(from, 'также'), index, options: [], why: '«также» (тоже) пишется слитно' });
     }
     const priChem = /(?<![\p{L}\p{N}_-])(при)([ \u00a0]+)(ч[её]м)(?![\p{L}\p{N}_-])/giu;
@@ -2627,14 +3961,11 @@ const speller = (() => {
       const up = m[1][0] === 'О';
       changes.push({ from: m[0], to: (m[1] === 'ОД' ? 'НАД' : up ? 'Над' : 'над') + m[2], index: m.index, options: [], why: 'надеть что-то, одеть кого-то' });
     }
-    const euphony = /(?<![\p{L}\p{N}_-])([вск])([ \u00a0]+)([а-яё]+)/giu;
+    const euphony = /(?<![\p{L}\p{N}_-]|\p{L}\.)([вскВСК])([ \u00a0]+)([а-яё]+)/giu;
     while ((m = euphony.exec(text)) !== null) {
-      const p0 = m[1].toLowerCase();
       const w = m[3].toLowerCase();
-      if ((m[3].length > 1 && m[3] === m[3].toUpperCase()) || !/[аеёиоуыэюя]/.test(w.slice(0, 3))) continue;
-      const many = /^(?:мне|мной|многи[ехм]|многими|многое|многом)$/.test(w);
-      const need = p0 === 'в' ? /^[вф][^аеёиоуыэюяй]/.test(w) || many : p0 === 'с' ? /^(?:[сзшж][^аеёиоуыэюяй]|вс)/.test(w) || many : /^вс/.test(w) || many;
-      if (!need || bound(m.index, m.index + 1)) continue;
+      if ((m[3].length > 1 && m[3] === m[3].toUpperCase()) || !/[аеёиоуыэюя]/.test(w) || STRAY_AFTER.has(w) || (w.length > 6 && /(?:[аеиыуя]л[аои]?|ть|ться)$/.test(w))) continue;
+      if (!WITH_O[m[1].toLowerCase()].test(w) || bound(m.index, m.index + 1)) continue;
       changes.push({ from: m[1], to: m[1] + (m[1] === m[1].toUpperCase() ? 'О' : 'о'), index: m.index, options: [], why: 'предлог с «о»' });
     }
     const notAdj = /(?<![\p{L}\p{N}_-])(не)([ \u00a0]+)([а-яё]{4,})(?![\p{L}\p{N}_-])/giu;
@@ -2643,11 +3974,14 @@ const speller = (() => {
       const adverb = /[^аеёиоуыэюяй]о$/.test(adj) && !NOT_ADVERB.has(adj);
       if (!adverb && (!/(?:ый|ий|ой|ая|яя|ое|ые|ие|ым|им|ых|их|ую|юю|ыми|ими)$/.test(adj) || /(?:ние|тие|вие|чие)$/.test(adj) || PARTICIPLE.test(adj))) continue;
       const joined = 'не' + adj;
-      if (lang.zipf('ru', joined) < (adverb ? PARAMS.notAdverbZipf : PARAMS.notJoinZipf) || lang.zipf('ru', adj) < PARAMS.poolZipf) continue;
+      const next = wordsAfter(text, m.index + m[0].length, 1)[0] || '';
+      if ((adj === 'давно' && next === 'ли') || (adj === 'сколько' && next === 'не')) continue;
+      if (lang.zipf('ru', joined) < (adverb ? PARAMS.notAdverbZipf : PARAMS.notJoinZipf) && !attributive(joined, adj, next, adverb)) continue;
+      if (lang.zipf('ru', adj) < PARAMS.poolZipf) continue;
       if (adverb && infinitive(wordsAfter(text, m.index + m[0].length, 1)[0] || '')) continue;
       const before = wordBefore(text, m.index);
       const after = wordsAfter(text, m.index + m[0].length, 3);
-      if (NOT_SEPARATE.has(before) || after.some(w => w === 'а') || /^\s*,\s*а(?![а-яё])/i.test(text.slice(m.index + m[0].length))) continue;
+      if ((adj === 'известно' && DATIVE.has(before)) || NOT_SEPARATE.has(before) || NEGATIVE_BEFORE.test(text.slice(Math.max(0, m.index - 60), m.index)) || after.some(w => w === 'а') || /^\s*,\s*а(?![а-яё])/i.test(text.slice(m.index + m[0].length))) continue;
       if (bound(m.index, m.index + m[0].length)) continue;
       changes.push({ from: m[0], to: applyCase(m[0], joined), index: m.index, options: [], why: 'не с прилагательным слитно' });
     }
@@ -2726,6 +4060,22 @@ const speller = (() => {
     return out;
   }
 
+  const GOVERNOR = /^(?:собира|пыта|стара|привык|приуч|науч|реши|реша|хоте|хоч|мог|мож|смог|смож|успе|долж|нача|начин|стал|стан|продолж|перест|плани|намерев|намерен|бои|боял|стесня|люб|уме|обеща|согласи|соглаша|отказа|отказы|готов|способ|обязан|вынужд|предпоч|мечта|надея|разреш|запре|прос|предл|прикаж|приказ|дава|дал|прид|приш|буд|стрем|жела|спеш|думал|дума)/;
+
+  const THIS_BEFORE = /(?:^|[.!?\n,]|(?:^|[^а-яё])(?:как|что|где|когда|почему|если|чем|зачем|откуда|и|а|но|всё|все|кому|мне|тебе|ему|ей|нам|вам|им|всем|очень|уже|так))[ \u00a0]*$/i;
+
+  function singularTsya(lower) {
+    const plain = lower.slice(0, -4) + 'тся';
+    if (!/[ауюя]тся$/.test(plain)) return plain;
+    const one = /нуться$/.test(lower) ? lower.slice(0, -5) + 'ется' : /[ая]ться$/.test(lower) ? lower.slice(0, -5) + 'ится' : null;
+    return one && lang.zipf('ru', one) >= PARAMS.verbZipf ? one : null;
+  }
+
+  function governed(text, at) {
+    const near = (text.slice(Math.max(0, at - 60), at).match(/[^,.;:!?—()\n]*$/) || [''])[0].toLowerCase().match(/[а-яё]+/g) || [];
+    return near.slice(-4).some(w => GOVERNOR.test(w) || INFINITIVE_AFTER.has(w));
+  }
+
   function verbEndings(text) {
     const changes = [];
     const parts = [...text.matchAll(/[А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)*|[^А-Яа-яЁё]+/g)];
@@ -2739,10 +4089,33 @@ const speller = (() => {
       const dativeAt = DATIVE.has(prev) ? 4 : prev === 'не' && DATIVE.has(back(4)) ? 6 : 0;
       const governor = dativeAt ? back(dativeAt) : '';
       if (IMPERSONAL[lower] && dativeAt && !INFINITIVE_AFTER.has(governor) && !(VERBISH.test(governor) && !ADJECTIVAL.test(governor))) fixed = IMPERSONAL[lower];
-      else if (lower.endsWith('ться') && SUBJECT_BEFORE_FINITE.has(prev)) fixed = lower.slice(0, -4) + 'тся';
+      else if (lower.endsWith('ться') && SUBJECT_BEFORE_FINITE.has(prev) && !governed(text, parts[i - 2].index) && (prev !== 'это' || THIS_BEFORE.test(text.slice(Math.max(0, parts[i - 2].index - 24), parts[i - 2].index)))) fixed = singularTsya(lower);
       else if (lower.endsWith('тся') && !lower.endsWith('ться') && INFINITIVE_AFTER.has(prev)) fixed = lower.slice(0, -3) + 'ться';
       if (!fixed || lang.zipf('ru', fixed) < PARAMS.verbZipf) continue;
       changes.push({ from: word, to: applyCase(word, fixed), index: parts[i].index, options: [] });
+    }
+    return changes;
+  }
+
+  const YOU_AFTER = 'если|когда|пока|как|что|раз|где|куда|кого|чего|чем|кому|котор[а-яё]+|сколько|почему|зачем|какой|какая|какое|какие|каких|какую|надеюсь|думаю';
+  const YOU_BETWEEN = 'не|сами|сам|сейчас|мне|нам|его|ее|её|их|ему|ей|им|это|этого|сначала|всё|все|тут|там|так|уже|просто|постоянно|вдруг|потом|случайно|сюда|туда|и|тоже|ещё|еще|правильно|сразу|хорошо|точно|себе|себя|часто|обычно|сегодня|завтра|здесь';
+  const YOU_RE = new RegExp(`(?<![а-яё-])(?:(${YOU_AFTER}),?[ \\u00a0]+(?:(?:же|ли|бы|уж|то)[ \\u00a0]+)?)?вы[ \\u00a0]+((?:(?:${YOU_BETWEEN})[ \\u00a0]+){0,2})([а-яё]{2,}ите(?:сь)?)(?![а-яё-])`, 'giu');
+  const YOU_ALWAYS = /^(?:пишите|ищите|можите|хочите)$/;
+
+  function secondPerson(text) {
+    const changes = [];
+    YOU_RE.lastIndex = 0;
+    let m;
+    while ((m = YOU_RE.exec(text)) !== null) {
+      const word = m[3].toLowerCase();
+      const self = word.endsWith('сь') ? 'ся' : '';
+      const stem = word.replace(/ите(?:сь)?$/, '');
+      const fixed = word.replace(/ите(сь)?$/, 'ете$1');
+      const not = /(?:^|[ \u00a0])не[ \u00a0]/i.test(m[2]);
+      if (!YOU_ALWAYS.test(word) && !m[1] && !(not && !word.startsWith('пойм'))) continue;
+      if (word.endsWith('едите') || lang.zipf('ru', `${stem}ет${self}`) < PARAMS.poolZipf || lang.zipf('ru', `${stem}ит${self}`) >= PARAMS.suspectZipf) continue;
+      if (lang.zipf('ru', fixed) === 0 && !lang.validWord('ru', fixed)) continue;
+      changes.push({ from: m[3], to: applyCase(m[3], fixed), index: m.index + m[0].length - m[3].length, options: [], why: 'орфография' });
     }
     return changes;
   }
@@ -2773,11 +4146,12 @@ const speller = (() => {
     skipWords = new Set();
     for (const [from, to] of Object.entries(entries || {})) {
       if (typeof to !== 'string') continue;
-      const key = from.toLowerCase().replace(/[\s\u00a0]+/g, ' ').trim();
+      const key = straight(from.toLowerCase().replace(/[\s\u00a0]+/g, ' ').trim());
       if (!key) continue;
-      learned.set(key, to.toLowerCase());
+      const value = straight(to.toLowerCase());
+      learned.set(key, value);
       if (!key.includes(' ')) skipWords.add(key);
-      skipWords.add(to.toLowerCase());
+      skipWords.add(value);
     }
     learnedRe = null;
     if (learned.size === 0) return;
@@ -2819,7 +4193,7 @@ const speller = (() => {
       const to = keepGaps(c.from, c.to);
       out.push(gap, to);
       size += gap.length;
-      if (spans) spans.push([size, size + to.length]);
+      if (spans) spans.push([size, size + to.length, c]);
       size += to.length;
       last = c.index + c.from.length;
     }
@@ -2861,7 +4235,7 @@ const speller = (() => {
         if ((after && /[\d-]/.test(after)) || (before && /[\d-]/.test(before))) continue;
         if (word.length > PARAMS.maxWordLen || (word.length > 1 && word === word.toUpperCase() && word !== word.toLowerCase())) continue;
         if (/\p{Ll}\p{Lu}/u.test(word)) continue;
-        if (word[0] !== word[0].toLowerCase() && !atSentenceStart(text, start)) continue;
+        if (word[0] !== word[0].toLowerCase() && !(native === 'de' && PARAMS.nounCaps) && !atSentenceStart(text, start)) continue;
         const bare = word.length === tok.length || (word.length === tok.replace(/^[(«"„¿¡]+|[,.;:!?…)»"“]+$/g, '').length && tok.replace(/^[(«"„¿¡]+/, '').startsWith(word));
         const own = /[^\x00-\x7f]/.test(word) && pair.codeOf(word) === native;
         const kn = latin.known(native, word);
@@ -2882,6 +4256,18 @@ const speller = (() => {
     return list;
   }
 
+  function alienRanges(text) {
+    const ranges = [];
+    for (const line of text.matchAll(/[^\n]+/g)) {
+      const words = line[0].match(/[\u0400-\u04ff']+/g) || [];
+      const theirs = words.filter(w => /[іїєґўІЇЄҐЎ]/.test(w)).length;
+      if (theirs === 0) continue;
+      if (theirs > 2 && theirs * 8 >= words.length) ranges.push([line.index, line.index + line[0].length]);
+      else for (const m of line[0].matchAll(/[^.!?…]+/g)) if (/[іїєґўІЇЄҐЎ]/.test(m[0])) ranges.push([line.index + m.index, line.index + m.index + m[0].length]);
+    }
+    return ranges;
+  }
+
   function wordTokens(text) {
     if (pair.latinOnly()) return latinTokens(text);
     const native = pair.native();
@@ -2893,10 +4279,11 @@ const speller = (() => {
     const nativeTail = new RegExp(`[${pair.cls(native)}]+$`);
     const list = [];
     const tokenRe = /\S+/g;
+    const alien = native === 'ru' && /[іїєґўІЇЄҐЎ]/.test(text) ? alienRanges(text) : [];
     let m;
     while ((m = tokenRe.exec(text)) !== null) {
       const tok = m[0];
-      if (SKIP_TOKEN_RE.test(tok)) continue;
+      if (SKIP_TOKEN_RE.test(tok) || alien.some(([a, z]) => m.index >= a && m.index < z)) continue;
       for (const code of pair.spell() ? [native, 'en'] : ['en']) {
         const re = new RegExp(pair.partRe(code).source, 'g');
         let pm;
@@ -2905,7 +4292,7 @@ const speller = (() => {
           const start = m.index + pm.index;
           const before = tok[pm.index - 1];
           const after = tok[pm.index + word.length];
-          const other = code === 'en' ? nativeChar : native === 'ru' ? /[A-Za-z]/ : nativeOther;
+          const other = code === 'en' || native === 'ru' ? /[\p{L}\p{M}]/u : nativeOther;
           if ((before && other.test(before)) || (after && other.test(after))) continue;
           const bare = word.length === tok.length || (PARAMS.bareTrim && word.length === tok.replace(/^[(«"„]+|[,.;:!?…)»"“]+$/g, '').length && tok.replace(/^[(«"„]+/, '').startsWith(word));
           const tailPart = after === '-' ? (tok.slice(pm.index + word.length + 1).match(nativeHead) || [''])[0].toLowerCase() : '';
@@ -2943,10 +4330,12 @@ const speller = (() => {
     if (a.code !== b.code || !a.bare || !b.bare || text.slice(a.start + a.word.length, b.start) !== ' ') return null;
     const wa = a.word.toLowerCase();
     const wb = b.word.toLowerCase();
+    if (a.code === 'en' && (untranslit(wa) || untranslit(wb))) return null;
+    if (pair.native() === 'de' && (b.word[0] !== wb[0] || (a.word[0] !== wa[0] && !atSentenceStart(text, a.start)))) return null;
     const za = knownZipf(a.code, wa);
     const zb = knownZipf(b.code, wb);
     const single = singleOf(a.code);
-    if (wa.length === 1 && wb.length === 1) return null;
+    if ((wa.length === 1 && wb.length === 1) || (wa === 'де' && /^(?:л[ая]|лос|лас|ль|ле|си|сантос)$/.test(wb))) return null;
     if ((wa.length === 1 && !single.has(wa)) || (wb.length === 1 && !single.has(wb))) {
       const glued = wa + wb;
       const zg = strictZipf(a.code, glued);
@@ -3033,7 +4422,7 @@ const speller = (() => {
     return m !== null && strictZipf('ru', m[1] + m[2] + 'ть') >= PARAMS.takiInfZipf;
   }
 
-  function splitRepair(a) {
+  function splitRepair(a, text) {
     const known = knownZipf(a.code, a.word);
     if (!a.bare || a.word.length < PARAMS.particleMinLen || known >= PARAMS.suspectZipf || a.code !== 'ru') return null;
     const lower = a.word.toLowerCase();
@@ -3068,12 +4457,70 @@ const speller = (() => {
       const zx = strictZipf(a.code, x);
       const low = Math.min(zx, zy);
       const helper = FUNCTION_WORDS.has(y) || FUNCTION_WORDS.has(x);
+      if (endingLike(x, y) || (!helper && pairCount(x, y) < PARAMS.ctxSplitMin)) continue;
       if ((low >= PARAMS.splitZipf || (helper && low >= PARAMS.helperSplitZipf)) && low >= known + 2) hits.push({ score: low, x, y });
     }
     if (hits.length === 0) return corpusSplit(a, lower, known) || gluedSplit(a, lower, known);
-    if (hits.length !== 1) return null;
+    if (hits.length !== 1 || !splitSeen(hits[0].x, hits[0].y)) return null;
     const strong = hits[0].x === 'не' && hits[0].score >= PARAMS.poolZipf;
-    return { from: a.word, to: applyCase(a.word, hits[0].x) + ' ' + hits[0].y, index: a.start, options: [], kind: 'split', z: hits[0].score, known, strong };
+    return { from: a.word, to: applyCase(a.word, negation(hits[0].x, hits[0].y, text, a.start)) + ' ' + hits[0].y, index: a.start, options: [], kind: 'split', z: hits[0].score, known, strong };
+  }
+
+  const COINED_KINDS = new Set(['near', 'sub', 'slip', 'two']);
+  const DERIVED_KINDS = new Set(['near', 'sub', 'slip', 'two', 'extra', 'edge', 'lead', 'split', 'mood']);
+  const LONG_PREFIX = new RegExp('^(?:' + ('авиа авто агро анти арт аудио аэро банд бизнес био бое вело веб видео внутри газо гео гига гидро гипер гос градо дип евро зам зоо инвест интер инфо кардио квази кибер кино контр крипто крио лже макро мало мега мед медиа меж мета метео микро мини много моно мото мульти нарко нац нейро нео нефте обще одно около онко палео пневмо полит полу полутора порно пост право пред пресс прод противо проф псевдо психо радио райо ретро робо само сверх сейсмо сельхоз соц спец спорт стерео строй супер теле тепло термо техно тех транс тур турбо ультра фарм фин физ фото хим хоз эко экзо эконом экс экстра электро энерго этно двух трех четырех пяти шести семи восьми девяти десяти южно северо западно восточно ново старо лево разно высоко низко средне легко тяжело').split(' ').sort((a, b) => b.length - a.length).join('|') + ')([а-яё]{5,})$');
+  const derivedMemo = new Map();
+
+  function derived(lower) {
+    let hit = derivedMemo.get(lower);
+    if (hit !== undefined) return hit;
+    const heard = (w, z = PARAMS.derivedZipf) => strictZipf('ru', w) >= z || (z <= PARAMS.derivedZipf && lang.validWord('ru', w));
+    let m;
+    hit = ((m = lower.match(/^не([а-яё]{3,})(?:[ыио]й|[ая]я|[оеы]е|ие|[ое]го|[ое]му|[ыи]м|[ыи]х|[ую]ю|[ыи]ми|[ое]м|ей)$/)) !== null && !PARTICIPLE.test(m[1] + 'ый') && ['ый', 'ий', 'ой'].some(e => heard(m[1] + e)))
+      || ((m = lower.match(/^([а-яё]{3,}[аяеи])ни(?:е|я|ю|ем|и|й|ям|ями|ях)$/)) !== null && heard(m[1] + 'ть'))
+      || (lower.length >= 11 && /ировани(?:е|я|ю|ем|и|й|ям|ями|ях)$/.test(lower))
+      || ((m = lower.match(/^([а-яё]{3,}н)ост(?:ь|и|ью|ей|ям|ями|ях)$/)) !== null && heard(m[1] + 'ый'))
+      || ((m = lower.match(/^([а-яё]{4,}[нтвлр])ее$/)) !== null && heard(m[1] + 'ый'))
+      || ((m = lower.match(/^([а-яё]{3,}(?:ист|нт|ер|ор|лог))(?:к(?:а|и|у|ой|е|ам|ами|ах)|ок)$/)) !== null && heard(m[1]))
+      || ((m = lower.match(/^([а-яё]{3,})ич(?:ек|к(?:а|и|у|ом|е|ов|ам|ами|ах|ой))$/)) !== null && (heard(m[1] + 'ик') || heard(m[1] + 'ица')))
+      || ((m = lower.match(/^([а-яё]{3,})[оеё]ч(?:ек|к(?:а|и|у|ом|е|ов|ам|ами|ах|ой))$/)) !== null && ['ок', 'ек', 'ёк', 'ка'].some(e => heard(m[1] + e)))
+      || ((m = lower.match(LONG_PREFIX)) !== null && (lower.length - m[1].length > 3 || m[1].length > 5) && heard(m[1], PARAMS.compoundPartZipf));
+    if (derivedMemo.size > 20000) derivedMemo.clear();
+    derivedMemo.set(lower, hit);
+    return hit;
+  }
+
+  function coined(lower) {
+    const m = lower.match(/^(?:пере|по|на|за|про|раз|ото?|до|под|вы|при|об|из)([а-яё]{3,}(?:[аеиоуыя]ть|[аеиоуыя]л[аои]?|нул[аои]?|[еёиаяую]т|[еи]шь)(?:с[яь])?)$/);
+    return m !== null && strictZipf('ru', m[1]) >= PARAMS.coinedZipf;
+  }
+
+  function halfWord(lower) {
+    const m = lower.match(/^пол([бвгджзкмнпрстфхцчшщ][а-яё]{2,}[аяыи])$/);
+    return m !== null && m[1] !== 'тара' && m[1] !== 'вина' && strictZipf('ru', m[1]) >= PARAMS.poolZipf;
+  }
+
+  const INFLECTED = /^(?:[а-яё]{3,}(?:ть|ую|аю|ею|ем|ет|ит|ут|ют|ат|ят|ый|ий|ой|ая|яя|ое|ее|ые|ие|ых|их|ым|им|ом|ого|его|ому|ему|юю|ами|ями|ях|ств)|[а-яё]{6,}ь|[а-яё]{5,}[ая])$/;
+  const HAPPENED = /(?:[аеиоуыя]л[аои]?|л[аои]?с[ья]|[ае]н[аоы]|[яы]т[аоы]|чески)$/;
+  const ENDING_LIKE = new Set(['или', 'но', 'на', 'ни', 'не', 'нее', 'неё', 'ее', 'её']);
+  const endingLike = (x, y) => ENDING_LIKE.has(y) && x.length > 3 && /[бвгджзйклмнпрстфхцчшщьи]$/.test(x);
+
+  function pairCount(x, y) {
+    const cp = PARAMS.ctx ? lang.corpus() : null;
+    return cp ? cp.count(`${x} ${y}`.replace(/ё/g, 'е')) : Infinity;
+  }
+
+  function splitSeen(x, y) {
+    const cp = PARAMS.ctx ? lang.corpus() : null;
+    if (!cp || /^н[еи]$/.test(x) || y.length < 3) return true;
+    if (x.length >= 5 && !GLUE_STEMS.test(x) && (y.length >= 5 || (x.length >= 6 && GLUE_TAILS.has(y)))) return true;
+    return cp.count(`${x} ${y}`.replace(/ё/g, 'е')) >= (x.length === 1 ? PARAMS.splitSeenOne : PARAMS.splitSeenMin);
+  }
+
+  function negation(x, y, text, at) {
+    const cp = PARAMS.ctx ? lang.corpus() : null;
+    if (x !== 'ни' || !cp || /^один|^одн/.test(y) || /(?:^|[^а-яё])(?:бы|то|кто|что|где|куда|как|какой|какая|какие|какое|каким|когда|сколько|чем|кого|чего|ни)[^а-яё]*$/i.test(text.slice(Math.max(0, at - 24), at))) return x;
+    return cp.count(`не ${y}`) > PARAMS.negationRatio * (cp.count(`ни ${y}`) + 1) ? 'не' : x;
   }
 
   function pairSeen(x, y) {
@@ -3083,6 +4530,90 @@ const speller = (() => {
 
   const AFTER_COMMA = new Set(['но', 'а', 'что', 'чтобы', 'как', 'если', 'когда', 'где', 'кто', 'или', 'да', 'и', 'же', 'ли', 'то', 'чем', 'пока', 'хотя']);
 
+  const PREVERB = new Set(['по', 'на', 'за', 'от', 'до', 'под', 'при', 'про', 'о', 'об', 'с', 'у', 'из', 'в', 'пере', 'недо', 'рас', 'ис']);
+  const VERB_SHAPE = /(?:[аеиоуыя]л[аои]?с[ья]|[аеиуыя]л[аои]?|[аиеыуя]ть(?:ся)?|[еи]шь|[еиаяую]тся|[аяуюе]ет|[аяуюе]ют)$/;
+  const VERB_NOT = new Set(('дел дела дело дели пил пила пили сел села сели сил сила мил мила бел бела стал стали начал начала начало крыла крыло крыл мыла мыло шила шило рыло рыла жало жала правила мало есть лишь'
+    + ' мать часть власть честь сеть кровать печать память смерть область нить плоть жесть месть опять пять шесть девять десять пусть хоть путь рать знать гладь стать зять пядь десятеть суть муть жуть ртуть сыть прыть копоть кладь'
+    + ' вокзал канал зал вал бал провал подвал журнал материал сериал финал персонал капитал металл сигнал генерал квартал скандал терминал овал перевал отвал развал обвал привал стул караул гул отгул прогул загул разгул тыл пыл цел цела цело цели тел тела тело дуло дула светило светила точило точила кадило громила страшила ели мели жила покрывало покрывала вили лили чел').split(' '));
+  const VERBS_ODD = new Set('шел шла шло шли вел вела вело вели шелся шлось мог могла могло могли'.split(' '));
+  const VERBS_IT = /^(?:мож|ход|сто|говор|смотр|прос|нос|вод|воз|люб|уч|плат|чист|вар|мер|вер|корм|служ|леч|дав|став|луч|куп|звон|лет|беж|рол|дел|крич|молч|леж|вис|каж|маж|пиш)[еи]?[еи]т$/;
+
+  function glueVerb(a, b, text) {
+    const cp = PARAMS.ctx ? lang.corpus() : null;
+    if (!cp || a.code !== 'ru' || b.code !== 'ru' || !a.bare || !b.bare || text.slice(a.start + a.word.length, b.start) !== ' ') return null;
+    const wa = a.word.toLowerCase();
+    const wb = b.word.toLowerCase().replace(/ё/g, 'е');
+    if (!PREVERB.has(wa) || wb.length < 3 || b.word[0] !== b.word[0].toLowerCase() || VERB_NOT.has(wb) || !(VERB_SHAPE.test(wb) || VERBS_IT.test(wb) || VERBS_ODD.has(wb))) return null;
+    if (wb === 'правил' && wa !== 'по' && wa !== 'ис') return null;
+    if ((wa === 'про' && /ть(?:ся)?$/.test(wb)) || (wa.length === 1 && (/\p{L}\.$/u.test(text.slice(Math.max(0, a.start - 2), a.start)) || (wa === 'о' && atSentenceStart(text, a.start))))) return null;
+    if (!VERBS_ODD.has(wb) && /[аеиоуыя]л[аои]?(?:с[ья])?$/.test(wb) && strictZipf('ru', wb.replace(/л[аои]?(?:с[ья])?$/, 'ть')) < PARAMS.poolZipf) return null;
+    const joined = wa + wb;
+    if (strictZipf('ru', joined) < PARAMS.poolZipf || strictZipf('ru', wb) === 0) return null;
+    const pair = cp.count(`${wa} ${wb}`);
+    if (pair > 0 && cp.count(joined) < PARAMS.glueVerbRatio * pair) return null;
+    return { from: text.slice(a.start, b.start + b.word.length), to: applyCase(a.word, wa + b.word.toLowerCase()), index: a.start, options: [], why: 'лишний пробел' };
+  }
+
+  const NOUN_LEAD = new Set(('ein eine einen einem einer aus mit auf vor nach des der die den dem das dieses diese dieser diesem diesen jedes jede jeder jeden zwei drei vier fünf sechs sieben acht neun zehn von unter über laut schon beim im am zum zur um'
+    + ' pro in an bei für ohne gegen durch bis seit als wie wenn und oder aber auch nur noch sehr hier da dort heute morgen gestern mein meine dein deine sein seine ihr ihre unser unsere kein keine alle viele einige mehr herr frau dr prof jahr'
+    + ' menschen leute ist sind war hat haben wird kann karl hans anna ann marie maria eva gian jean klaus jan peter heinz zu so wer was wo man es er sie wir ich du').split(' '));
+  const NOUN_TAIL = new Set('tausende hunderte millionen milliarden opfer bad ende anfang mitte uhr prozent euro jahre jahren mal'.split(' '));
+  const NOUN_NOT = new Set(['stadtplatz', 'stadthalle', 'spielhalle', 'automotor', 'weltbilder']);
+  const NAME_LEAD = /^(?:alt|neu|groß|klein|hoh|schwarz|weiß|rot|grün|blau|lang|schön)e[nrsm]?$/;
+
+  function glueNoun(a, b, text) {
+    if (a.code !== 'de' || b.code !== 'de' || pair.native() !== 'de' || !a.bare || !b.bare || text.slice(a.start + a.word.length, b.start) !== ' ') return null;
+    if (![a, b].every(t => /^[A-ZÄÖÜ][a-zäöüß]{2,}$/.test(t.word))) return null;
+    const wa = a.word.toLowerCase();
+    const wb = b.word.toLowerCase();
+    const whole = wa + wb;
+    if (NOUN_LEAD.has(wa) || NOUN_TAIL.has(wb) || NOUN_NOT.has(whole) || NAME_LEAD.test(wa) || lang.zipf('de', whole) < PARAMS.nounPairZipf) return null;
+    const before = (text.slice(Math.max(0, a.start - 40), a.start).match(/([\p{L}'’-]+)[ \u00a0]$/u) || [])[1] || '';
+    if ((/^\p{Lu}/u.test(before) && !NOUN_LEAD.has(before.toLowerCase())) || /^[ \u00a0]\p{Lu}/u.test(text.slice(b.start + b.word.length, b.start + b.word.length + 2))) return null;
+    if ([wa, wb].every(w => lang.zipf('en', w) > lang.zipf('de', w)) || latin.sentenceLang(text, a.start) === 'en') return null;
+    return { from: text.slice(a.start, b.start + b.word.length), to: a.word + wb, index: a.start, options: [], why: 'пишется слитно' };
+  }
+
+  const apartMemo = new Map();
+
+  function apart(code) {
+    if (apartMemo.has(code)) return apartMemo.get(code);
+    let raw = '';
+    try {
+      if (store.has(`apart_${code}.txt`)) raw = store.text(`apart_${code}.txt`);
+    } catch {}
+    const [head, ...pairs] = raw.split('\n');
+    const [ratio, rarer] = head.split(' ').map(Number);
+    const hit = ratio > 0 ? { ratio, rarer, pairs: new Set(pairs.filter(Boolean)) } : null;
+    apartMemo.set(code, hit);
+    return hit;
+  }
+
+  const NOT_BEFORE = { sk: ['ne', /(?:^|[^\p{L}])(?:na|pre|od|bez|do|o|cez|za|v|pri|nad|po|u|proti|s|k)[ \u00a0]$/iu], uk: ['ви', /$/], be: ['вы', /$/], ro: ['a', /$/] };
+
+  function glueSpace(a, b, text) {
+    const code = pair.native();
+    const rule = apart(code);
+    if (!rule || !a.bare || !b.bare || text.slice(a.start + a.word.length, b.start) !== ' ') return null;
+    const wa = a.word.toLowerCase();
+    const wb = b.word;
+    const whole = wa + wb;
+    if (whole.length < 4 || wb !== wb.toLowerCase() || rule.pairs.has(`${wa} ${wb}`)) return null;
+    const z = lang.zipf(code, whole);
+    if (z < PARAMS.apartZipf || (!pair.latinOnly() && (a.code !== code || b.code !== code))) return null;
+    const za = lang.zipf(code, wa);
+    const zb = lang.zipf(code, wb);
+    if (z - Math.max(za, 1) - Math.max(zb, 1) + 9 < rule.ratio || Math.min(za, zb) >= rule.rarer) return null;
+    if ((wb.length === 1 && zb >= 4 && za >= 1.5) || (wa.length === 1 && za >= 4 && zb >= 1.5)) return null;
+    if (code === 'ro' && wb === 'a' && /re$/.test(wa)) return null;
+    if (code === 'el' && /^(?:κατ|απ|αφ|μετ|υπ|επ|εφ|καθ|ανθ|παρ|αντ|αλλ|εξ|εκ|εν)$/.test(wa)) return null;
+    const not = NOT_BEFORE[code];
+    if (not && wa === not[0] && not[1].test(text.slice(0, a.start)) && (code !== 'uk' || /(?:те|ли|єте|ите)$/.test(wb)) && (code !== 'be' || /(?:це|лі)$/.test(wb))) return null;
+    if (/\d[ \u00a0]$/.test(text.slice(Math.max(0, a.start - 2), a.start)) || /^\.\p{L}/u.test(text.slice(b.start + wb.length, b.start + wb.length + 2))) return null;
+    if (pair.latinOnly() && (latin.sentenceLang(text, a.start) === 'en' || lang.zipf('en', whole) > z)) return null;
+    return { from: text.slice(a.start, b.start + wb.length), to: applyCase(a.word, whole), index: a.start, options: [], why: 'лишний пробел' };
+  }
+
   function glueKnown(a, b, text) {
     const cp = PARAMS.ctx ? lang.corpus() : null;
     if (!cp || a.code !== 'ru' || b.code !== 'ru' || !a.bare || !b.bare || text.slice(a.start + a.word.length, b.start) !== ' ') return null;
@@ -3090,6 +4621,8 @@ const speller = (() => {
     const wb = b.word.toLowerCase();
     if (wa.length < 2 || wb.length < 2 || /ё/.test(wa + wb) || b.word[0] !== wb[0] || AFTER_COMMA.has(wb) || /[,;:]/.test(text.slice(a.start, a.start + a.word.length + 1))) return null;
     if (strictZipf('ru', wa) === 0 || strictZipf('ru', wb) === 0) return null;
+    if (wa === 'де' || wb === 'де' || (wb === 'те' && /^[ \u00a0]+(?:же|самые|что|кто|которые)(?![а-яё])/i.test(text.slice(b.start + 2)))) return null;
+    if (wa === 'за' && /(?:^|[^а-яё])(?:что|чего|кто|какой)(?![а-яё])[^.!?\n]{0,20}$/i.test(text.slice(Math.max(0, a.start - 28), a.start))) return null;
     const joined = wa + wb;
     if (strictZipf('ru', joined) < PARAMS.glueKnownZipf) return null;
     const pair = cp.count(wa + ' ' + wb);
@@ -3107,14 +4640,15 @@ const speller = (() => {
       if (x === 'не' || x === 'ни') continue;
       const z = Math.min(strictZipf('ru', x), strictZipf('ru', y));
       if (z < PARAMS.poolZipf) continue;
+      if (endingLike(x, y)) continue;
       const n = cp.count(x + ' ' + y);
-      if (n >= PARAMS.ctxSplitMin && (!best || n > best.n)) best = { n, x, y, z };
+      if (n >= (i === 1 ? PARAMS.splitSeenOne : PARAMS.ctxSplitMin) && (!best || n > best.n)) best = { n, x, y, z };
     }
     if (!best) return null;
     return { from: a.word, to: applyCase(a.word, best.x) + ' ' + best.y, index: a.start, options: [], kind: 'split', z: best.z, known, strong: false };
   }
 
-  const GLUE_STEMS = /^(?:авто|мото|фото|видео|аудио|радио|теле|кино|супер|мега|микро|макро|мини|макси|поли|моно|мульти|псевдо|квази|гипер|ультра|экстра|контр|анти|пост|после|около|между|сверх|само|взаимо|много|мало|полу|евро|эко|био|гео|нео|агро|аэро|гидро|электро|термо|вело|космо|нарко|порно|спорт|бизнес|интернет|онлайн|офис|медиа|веб|кибер|топ|экс|вице|лже|обер|штаб|кофе|арт|шоу|поп|рок|секс|блиц|пресс|экспресс|прайс|фитнес|смарт|инфо|техно|промо|эконом|социо|психо|нейро|кардио|вибро|изо|стерео|турбо|ретро|треш|трэш|нано|интер|авиа|вита|хард|стрип|байк|гранд|пони|джой|пере|расс|одно|двух|трех|трёх|четырех|четырёх|пяти|шести|семи|восьми|девяти|десяти|\p{L}+надцати|двадцати|тридцати|сорока|пятидесяти|шестидесяти|семидесяти|восьмидесяти|девяноста|ста|сто|двухсот|трехсот|трёхсот|четырехсот|пятисот|тысяче|полутора|пол)$/u;
+  const GLUE_STEMS = /^(?:авто|мото|фото|видео|аудио|радио|теле|кино|супер|мега|микро|макро|мини|макси|поли|моно|мульти|псевдо|квази|гипер|ультра|экстра|контр|анти|пост|после|около|между|сверх|само|взаимо|много|мало|полу|евро|эко|био|гео|нео|агро|аэро|гидро|электро|термо|вело|космо|нарко|порно|спорт|бизнес|интернет|онлайн|офис|медиа|веб|кибер|топ|экс|вице|лже|обер|штаб|кофе|арт|шоу|поп|рок|секс|блиц|пресс|экспресс|прайс|фитнес|смарт|инфо|техно|промо|эконом|социо|психо|нейро|кардио|вибро|изо|стерео|турбо|ретро|треш|трэш|нано|интер|авиа|вита|хард|стрип|байк|гранд|пони|джой|пере|расс|одно|двух|трех|трёх|четырех|четырёх|пяти|шести|семи|восьми|девяти|десяти|\p{L}+надцати|двадцати|тридцати|сорока|пятидесяти|шестидесяти|семидесяти|восьмидесяти|девяноста|ста|сто|двухсот|трехсот|трёхсот|четырехсот|пятисот|тысяче|полутора|пол|кросс|транс|псих|взрыв|спец)$/u;
   const GLUE_FREE = new Set('более менее очень тоже также только почти совсем слишком довольно просто нужно можно нельзя надо было уже еще ещё всегда никогда сейчас тогда потом опять снова вообще наверное конечно точно правда даже вроде вполне весьма крайне абсолютно ранее позже сегодня завтра вчера'.split(' '));
   const GLUE_HEADS = new Set('что как это все или так там тут уже еще ещё его она они оно мне нам вам был была было были когда если чтобы тоже даже очень только'.split(' '));
   const GLUE_TAILS = new Set('из на по за от до не ни но же бы ли что как это все для при без под над его ее её их она они оно мне нам вам был так там тут уже или еще ещё ваш наш мой твой свой весь вся хотя если когда тоже даже меня тебя себя него нее неё них всем всех'.split(' '));
@@ -3135,7 +4669,7 @@ const speller = (() => {
       const y = lower.slice(i);
       const longX = x.length >= PARAMS.gluedPart && !GLUE_STEMS.test(x);
       const longY = y.length >= PARAMS.gluedPart + 1;
-      if (!((longX && longY) || (GLUE_HEADS.has(x) && longY) || (longX && x.length >= 6 && GLUE_TAILS.has(y)))) continue;
+      if (!((longX && longY) || (GLUE_HEADS.has(x) && longY) || (longX && x.length >= 6 && GLUE_TAILS.has(y) && !endingLike(x, y)))) continue;
       if (longY && /[^аеёиоуыэюя]$/.test(x) && /^[аеёиоуыэюя]/.test(y) && y.length < 7) continue;
       if (longY && /[ое]$/.test(x) && !GLUE_FREE.has(x) && ADJECTIVAL.test(y)) continue;
       if (longY && /^(?:тельн|тельск|ческ|ическ|ств|ость|ник|щик|чик|ниц|овн|евн)/.test(y)) continue;
@@ -3150,7 +4684,18 @@ const speller = (() => {
     }
     if (found.length !== 1) return null;
     const { x, y } = found[0];
+    if (x.length >= PARAMS.gluedPart && y.length > PARAMS.gluedPart && !GLUE_FREE.has(x) && !GLUE_HEADS.has(x) && !INFLECTED.test(x) && !(y.length >= 6 && HAPPENED.test(y)) && pairCount(x, y) === 0) return null;
     return { from: a.word, to: applyCase(a.word, x) + ' ' + y, index: a.start, options: [], kind: 'split', z: Math.min(strictZipf('ru', x), strictZipf('ru', y)), known, strong: false, why: 'пропущен пробел' };
+  }
+
+  function unecho(lower, code) {
+    for (const re of [/(\p{L}{3})\1/gu, /(\p{L}{2})\1/gu]) {
+      for (const m of lower.matchAll(re)) {
+        const once = lower.slice(0, m.index) + lower.slice(m.index + m[1].length);
+        if (once.length >= 4 && m[1][0] !== m[1][1] && (m.index + 2 * m[1].length < lower.length || code !== 'ru' || /(?:л[иао]|с[яь]|те|ть)$/.test(lower)) && strictZipf(code, once) >= (once.length >= 8 ? PARAMS.poolZipf : PARAMS.echoZipf)) return once;
+      }
+    }
+    return null;
   }
 
   function squeeze(word, code) {
@@ -3190,7 +4735,7 @@ const speller = (() => {
 
   function tsyaContext(fix, prev) {
     let out = fix;
-    if (fix.endsWith('ться') && SUBJECT_BEFORE_FINITE.has(prev)) out = fix.slice(0, -4) + 'тся';
+    if (fix.endsWith('ться') && SUBJECT_BEFORE_FINITE.has(prev)) out = singularTsya(fix) || fix;
     else if (fix.endsWith('тся') && !fix.endsWith('ться') && INFINITIVE_AFTER.has(prev)) out = fix.slice(0, -3) + 'ться';
     return out !== fix && lang.zipf('ru', out) >= PARAMS.verbZipf ? out : fix;
   }
@@ -3275,6 +4820,26 @@ const speller = (() => {
     return { fix: best.cand };
   }
 
+  const LINK_WORDS = new Set('и в на не с что а также но он она они его ее по из за к о от до для у это как был была было были'.split(' '));
+
+  function leadsTo(word, text, end) {
+    const cp = PARAMS.ctx ? lang.corpus() : null;
+    const next = (text.slice(end, end + 40).match(CTX_RIGHT) || [])[1];
+    return !cp || (next !== undefined && !LINK_WORDS.has(next.toLowerCase()) && cp.count(`${word.replace(/ё/g, 'е')} ${ctxForm(next.toLowerCase().replace(/ё/g, 'е'))}`) > 0);
+  }
+
+  function mistaken(text, t) {
+    const rules = loadRules()[t.code];
+    const lower = t.word.toLowerCase().replace(/ё/g, 'е');
+    const hit = rules && t.bare ? rules.context.get(lower) : undefined;
+    const cp = hit && PARAMS.ctx ? lang.corpus() : null;
+    if (!cp) return null;
+    if (hit[2] && new RegExp(hit[2], 'i').test(text.slice(Math.max(0, t.start - 160), t.start) + ' ' + text.slice(t.start + t.word.length, t.start + 160))) return null;
+    const { left, right } = neighbours(text, t.start, t.start + t.word.length);
+    const to = fit(cp, hit[0], left, right);
+    return Math.min(to - fit(cp, lower, left, right), to + 0.5) >= hit[1] ? hit[0] : null;
+  }
+
   const FINAL = { he: { כ: 'ך', מ: 'ם', נ: 'ן', צ: 'ץ' }, el: { σ: 'ς' } };
   let back = null;
 
@@ -3312,9 +4877,18 @@ const speller = (() => {
     for (const m of text.matchAll(/[^.!?\n]+[.!?\n]*/g)) {
       const words = m[0].match(/[A-Za-z]+(?:'[A-Za-z]+)*/g) || [];
       if (words.length < 3 || /[^\x00-\x7f\s\p{P}\p{N}]/u.test(m[0].replace(/[^\p{L}]/gu, '').replace(/[A-Za-z]/g, ''))) continue;
-      if (words.filter(w => w === 'I' || w.toLowerCase() === 'a' || lang.zipf('en', w.toLowerCase()) >= 3).length * 10 < words.length * 3) spans.push([m.index, m.index + m[0].length]);
+      const heard = w => w === 'I' || w === 'a' || w === 'A' || lang.zipf('en', w.toLowerCase()) >= 3 || CONTRACTED.has(w.toLowerCase())
+        || (words.length < 30 && w.length > 2 && ((loadRules().en && loadRules().en.words.has(w.toLowerCase())) || (w.length > 4 && w.length < 12 && decide(w.toLowerCase(), 'en', 0, { noTwo: true, kinds: ['swap'] }).z >= 4)));
+      if (words.filter(heard).length * 10 < words.length * 3) spans.push([m.index, m.index + m[0].length]);
     }
     return at => spans.some(([a, b]) => at >= a && at < b);
+  }
+
+  const HEARD = [[/^(.+[аеиоуыюя])(?:т|ть|тт)?(?:сс?|цц?|тц)а$/, ['тся', 'ться']], [/^(.+[аеиоуыяё]л)са$/, ['ся']], [/^(.+л[аои])са$/, ['сь']], [/^(.+[еиё]м)са$/, ['ся']], [/^(.+[еиё]ш)с[ая]$/, ['ься']]];
+
+  function reflexive(word) {
+    if (word.length < 6 || lang.validWord('ru', word)) return [];
+    return HEARD.flatMap(([re, ends]) => { const m = re.exec(word); return m ? ends.map(end => m[1] + end) : []; }).filter(w => strictZipf('ru', w) >= PARAMS.heardZipf).sort((a, b) => strictZipf('ru', b) - strictZipf('ru', a));
   }
 
   function dictionary(text, picks) {
@@ -3328,7 +4902,7 @@ const speller = (() => {
       if (used.has(i) || used.has(i + 1)) continue;
       if (skipWords.has(tokens[i].word.toLowerCase()) || skipWords.has(tokens[i + 1].word.toLowerCase())) continue;
       if (colloquialFix(tokens[i].code, tokens[i].word) !== undefined || colloquialFix(tokens[i + 1].code, tokens[i + 1].word) !== undefined) continue;
-      const glued = glueNegation(tokens[i], tokens[i + 1], text) || glueKnown(tokens[i], tokens[i + 1], text);
+      const glued = glueNegation(tokens[i], tokens[i + 1], text) || glueVerb(tokens[i], tokens[i + 1], text) || glueKnown(tokens[i], tokens[i + 1], text) || glueNoun(tokens[i], tokens[i + 1], text) || glueSpace(tokens[i], tokens[i + 1], text);
       if (glued) {
         changes.push(glued);
         used.add(i);
@@ -3347,7 +4921,8 @@ const speller = (() => {
     tokens.forEach((t, i) => {
       if (used.has(i)) return;
       const { word, code, start } = t;
-      if (word.length < 3 || skipWords.has(word.toLowerCase())) return;
+      if (word.length < 3 || skipWords.has(word.toLowerCase()) || LAUGH.test(word) || /^(.)\1+$/iu.test(word)) return;
+      if (code === 'ru' && word[0] !== word[0].toLowerCase() && lang.properWord(code, word)) return;
       if (code === 'en' && untranslit(word)) return;
       if (code !== 'en' && pair.latinOnly() && lang.zipf('en', word.toLowerCase()) >= 3.5 && lang.zipf('en', word.toLowerCase()) > lang.zipf(code, word.toLowerCase()) + 0.5) return;
       if (code !== 'en' && code !== 'ru' && latin.restores() && latin.stripped(word)) return;
@@ -3388,6 +4963,11 @@ const speller = (() => {
         }
       }
       if (known >= suspect || listed) {
+        const meant = code === 'ru' && !picks ? mistaken(text, t) : null;
+        if (meant) {
+          changes.push({ from: word, to: applyCase(word, meant), index: start, options: [], kind: 'context', z: strictZipf(code, meant), known });
+          return;
+        }
         if (picks && known < PARAMS.weakKnownZipf && word.length >= PARAMS.minLen && !attested(word)) {
           const lower = word.toLowerCase();
           const near = decide(word, code, known, { noTwo: true }).options.filter(o => strictZipf(code, o) >= PARAMS.pickZipf && (lower.includes('ё') || !o.includes('ё')));
@@ -3395,6 +4975,12 @@ const speller = (() => {
             picks.push({ from: word, index: start, options: near.map(o => applyCase(word, o)), why: 'редкое слово, не менял' });
           }
         }
+        return;
+      }
+      if (code === 'ru' && halfWord(word.toLowerCase())) return;
+      if (known === 0 && /^(\p{L}{2})\1{2,}\p{L}?$/iu.test(word)) return;
+      if (code === 'ru' && /(?:л[аои]|те)ся$/i.test(word) && strictZipf(code, word.toLowerCase().slice(0, -1) + 'ь') >= PARAMS.poolZipf) {
+        if (!picks) changes.push({ from: word, to: applyCase(word, word.toLowerCase().slice(0, -1) + 'ь'), index: start, options: [], kind: 'ortho', z: strictZipf(code, word.toLowerCase().slice(0, -1) + 'ь'), known, why: 'орфография' });
         return;
       }
       const stretched = squeeze(word, code);
@@ -3412,6 +4998,14 @@ const speller = (() => {
       }
       if (stretched) {
         if (picks) picks.push({ from: word, index: start, options: [applyCase(word, stretched)], why: 'растянутые буквы, не менял' });
+        return;
+      }
+      const heard = code === 'ru' && known === 0 ? reflexive(word.toLowerCase()) : [];
+      const instead = heard.length ? decide(word, code, 0, { noTwo: true }).fix : null;
+      if (heard.length && !(instead && !heard.includes(instead) && strictZipf(code, instead) > strictZipf(code, heard[0]))) {
+        const to = near.choose(text, start, word.length, heard, code) || (heard.length === 1 || strictZipf(code, heard[0]) >= strictZipf(code, heard[1]) + 1 ? heard[0] : null);
+        if (to && !picks) changes.push({ from: word, to: applyCase(word, to), index: start, options: [], kind: 'ortho', z: strictZipf(code, to), known, why: 'орфография' });
+        if (!to && picks) picks.push({ from: word, index: start, options: heard.map(o => applyCase(word, o)), why: 'неоднозначно, не менял' });
         return;
       }
       let fix = null;
@@ -3432,16 +5026,28 @@ const speller = (() => {
           fix = word.toLowerCase() + 'ь';
           info = { kind: 'soft', z: strictZipf(code, fix) };
         }
-        const d = decide(word, code, known, { budget });
+        const opens = word[0] !== word[0].toLowerCase() && word.slice(1) === word.slice(1).toLowerCase() && ((code === 'de' && PARAMS.nounCaps) || atSentenceStart(text, start));
+        const d = decide(word, code, known, { budget, start: opens });
         found = d;
         if (!fix) {
           fix = d.fix;
           info = { kind: d.kind, z: d.z };
+          const echo = known === 0 && word.length >= 7 && (!fix || d.kind === 'two') ? unecho(word.toLowerCase(), code) : null;
+          if (echo) {
+            fix = echo;
+            info = { kind: 'extra', z: strictZipf(code, echo) };
+          }
+          if (fix && opens && code === 'ru' && d.z < PARAMS.capFloor && !MISSPELT.has(d.kind) && word.length < PARAMS.startLong && !leadsTo(fix, text, start + word.length)) fix = null;
         }
         if (code === 'ru') {
           const moved = moodFix(fix, d.options, verbContext(text, start));
           if (moved !== fix) info = { kind: 'mood', z: strictZipf(code, moved) };
           fix = moved;
+          const told = fix ? near.choose(text, start, word.length, [fix, ...d.options.filter(o => o !== fix)], code) : null;
+          if (told && told !== fix) {
+            fix = told;
+            info = { kind: info.kind, z: strictZipf(code, told) };
+          }
           if (!fix && (wordsAfter(text, start + word.length, 1)[0] === 'чем' || COMPARATIVE_BEFORE.has(wordBefore(text, start)))) {
             const more = d.options.slice(0, 3).filter(o => /(?:ее|ей|ше|же)$/.test(o));
             if (more.length === 1) {
@@ -3450,6 +5056,10 @@ const speller = (() => {
             }
           }
         }
+        if (code === 'ru' && fix && known === 0 && ((COINED_KINDS.has(info.kind) && coined(word.toLowerCase())) || (DERIVED_KINDS.has(info.kind) && derived(word.toLowerCase()) && !(/ни(?:е|я|ю|ем|и|й|ям|ями|ях)$/.test(fix) && fix.length === word.length)))) {
+          if (picks) picks.push({ from: word, index: start, options: d.options.map(o => applyCase(word, o)), why: 'редкое слово, не менял' });
+          return;
+        }
         if (code === 'ru' && (fix === null || fix === d.fix)) {
           const ctx = contextChoice(text, t, d, fix);
           if (ctx && ctx.keep) {
@@ -3457,6 +5067,10 @@ const speller = (() => {
             return;
           }
           if (ctx && ctx.fix) {
+            if (known === 0 && coined(word.toLowerCase())) {
+              if (picks) picks.push({ from: word, index: start, options: d.options.map(o => applyCase(word, o)), why: 'редкое слово, не менял' });
+              return;
+            }
             fix = ctx.fix;
             info = { kind: 'context', z: strictZipf(code, fix) };
           }
@@ -3469,21 +5083,27 @@ const speller = (() => {
             info = { kind: 'compound', z: PARAMS.compoundZipf };
           }
         }
-        const split = splitRepair(t);
+        const cut = code === 'ru' && d.options.some(o => o.length === word.length + 1 && o.startsWith(word.toLowerCase()) && strictZipf(code, o) >= PARAMS.splitZipf);
+        const split = code === 'ru' && !fix && derived(word.toLowerCase()) ? null : cut && /^[а-яё] /i.test((splitRepair(t, text) || { to: '' }).to) ? null : splitRepair(t, text);
         if (split && (!fix || (code === 'ru' && (split.strong || info.kind === 'two' || split.z > info.z + (PARAMS.bonus[info.kind] || 0) + PARAMS.splitEdge)))) {
           changes.push(split);
           return;
         }
       }
+      if (fix && code !== 'ru' && /^\p{Lu}/u.test(word) && !(atSentenceStart(text, start) ? opensRight(text, start, word, info) : code !== 'de' || pair.native() !== 'de' || german.fits(text, start, word, fix, info))) {
+        options = [fix].concat(options);
+        fix = null;
+      }
       const only = (pair.get().autofix || {})[code];
       const ending = fix && code !== 'ru' && code !== 'uk' && code !== 'en' && sharedStart(word.toLowerCase(), fix.toLowerCase()) >= Math.max(3, Math.max(word.length, fix.length) - 3);
-      if (fix && ((only && !only.includes(info.kind)) || (ending && info.kind !== 'swap' && info.kind !== 'dupdel' && info.kind !== 'dupins'))) {
+      if (fix && ((only && !only.includes(info.kind)) || (ending && info.kind !== 'swap' && info.kind !== 'dupdel' && info.kind !== 'dupins' && !(info.kind === 'sound' && info.z >= PARAMS.soundEndZipf && info.z - lang.zipf(code, word) >= PARAMS.soundEndGap)))) {
         options = [fix].concat(options);
         fix = null;
       }
       if (fix) changes.push({ from: word, to: applyCase(word, fix), index: start, options: options.map(o => applyCase(word, o)), kind: info.kind, z: info.z, known });
       else if (picks && options.length > 0 && strictZipf(code, options[0].toLowerCase()) >= PARAMS.pickZipf) picks.push({ from: word, index: start, options: contextOrder(text, t, found, options).map(o => applyCase(word, o)), why: 'неоднозначно, не менял' });
     });
+    if (pair.native() === 'ru' && !picks) changes.push(...placeNames(text).filter(c => !changes.some(x => c.index < x.index + x.from.length && x.index < c.index + c.from.length)));
     const mark = pair.native() !== 'ru' ? (text.match(/[\u2019\u02bc]/) || [])[0] : undefined;
     if (mark) for (const c of changes) if (c.to.includes("'") && !c.from.includes("'")) c.to = c.to.replace(/'/g, mark);
     changes.sort((a, b) => a.index - b.index);
@@ -3534,7 +5154,7 @@ const speller = (() => {
       } else if (i < n && dp[i + 1][j] >= dp[i][j + 1]) {
         i++;
       } else {
-        mapped[j] = wb[j].toUpperCase();
+        mapped[j] = loudly(wb[j]);
         j++;
       }
     }
@@ -3551,7 +5171,7 @@ const speller = (() => {
   function check(text) {
     if (!shouted(text)) return checkText(text);
     const r = checkText(quiet(text));
-    const up = c => Object.assign({}, c, { from: c.from.toUpperCase(), to: c.to.toUpperCase(), options: (c.options || []).map(o => o.toUpperCase()) });
+    const up = c => Object.assign({}, c, { from: loudly(c.from), to: loudly(c.to), options: (c.options || []).map(loudly) });
     return { out: recase(text, r.out), changes: r.changes.map(up) };
   }
 
@@ -3563,13 +5183,14 @@ const speller = (() => {
     const ru = pair.native() === 'ru';
     const kept = translit.spans(text);
     const foreign = c => kept.length > 0 && /[A-Za-z]/.test(c.from) && translit.inside(kept, c.index);
-    for (const c of applyRules(text).concat(ru ? contextRules(text) : [], ru ? verbEndings(text) : [], finals(text)).filter(c => !blocked(c) && !foreign(c)).concat(own.changes).sort((a, b) => a.index - b.index || b.from.length - a.from.length)) {
+    for (const c of applyRules(text).concat(ru ? contextRules(text) : [], ru ? verbEndings(text) : [], ru ? secondPerson(text) : [], finals(text), wasla(text), contracted(text), slippedSpace(text)).filter(c => !blocked(c) && !foreign(c)).concat(own.changes).sort((a, b) => a.index - b.index || b.from.length - a.from.length)) {
       if (c.index < reach) continue;
       early.push(c);
       reach = c.index + c.from.length;
     }
     const stage = applyChanges(text, early);
-    const late = dictionary(stage);
+    const ruled = PARAMS.phrases && ru ? phraseRules(stage).filter(c => !/\s/.test(c.from)) : [];
+    const late = dictionary(stage).filter(c => !ruled.some(r => r.index < c.index + c.from.length && c.index < r.index + r.from.length && sharedStart(r.to.toLowerCase(), c.to.toLowerCase()) < 3));
     const rules = loadRules();
     for (const c of late) {
       const code = pair.codeOf(c.to);
@@ -3577,15 +5198,44 @@ const speller = (() => {
       if (next !== undefined) c.to = applyCase(c.to, next);
     }
     const fixed = [];
-    const done = applyChanges(stage, late, fixed);
+    let done = applyChanges(stage, late, fixed);
+    let hits = confused(done);
+    let turned = false;
+    for (const h of hits) {
+      const own = fixed.find(([x, y]) => x === h.index && y === h.index + h.from.length);
+      if (!own || /\s/.test(own[2].from)) continue;
+      own[2].to = h.to;
+      turned = true;
+    }
+    if (turned) {
+      fixed.length = 0;
+      done = applyChanges(stage, late, fixed);
+      hits = confused(done);
+    }
     const touched = (a, z) => fixed.some(([x, y]) => a < y && x < z) || ownRanges(own, text, done).some(([x, y]) => a < y && x < z);
     const away = c => kept.length > 0 && /[A-Za-z]/.test(c.from) && translit.inside(translit.spans(done), c.index);
-    const phrased = PARAMS.phrases ? phraseRules(done).filter(c => !touched(c.index, c.index + c.from.length) && !away(c)) : [];
-    const after = phrased.length ? applyChanges(done, phrased) : done;
-    const again = late.length || phrased.length ? applyRules(after).filter(c => /[\s\u00a0]/.test(c.from) && !(kept.length > 0 && /[A-Za-z]/.test(c.from) && translit.inside(translit.spans(after), c.index))) : [];
-    const changes = early.concat(late, phrased, again);
+    const phrased = PARAMS.phrases ? phraseRules(done).concat(hits, articles(done)).filter((c, i, all) => !touched(c.index, c.index + c.from.length) && !away(c) && !all.slice(0, i).some(o => o.index < c.index + c.from.length && c.index < o.index + o.from.length)).sort((a, b) => a.index - b.index) : [];
+    const spots = [];
+    const after = phrased.length ? applyChanges(done, phrased, spots) : done;
+    const spread = late.length || phrased.length ? applyRules(after).filter(c => /[\s\u00a0]/.test(c.from) && !(kept.length > 0 && /[A-Za-z]/.test(c.from) && translit.inside(translit.spans(after), c.index))) : [];
+    const beside = hits.length && kept.length === 0 ? besides(after, spots.filter(([, , c]) => hits.includes(c))).filter(h => ![...early, ...late].some(c => c.to === h.from) && ![...spots, ...spread.map(c => [c.index, c.index + c.from.length])].some(([x, y]) => h.index < y && x < h.index + h.from.length)) : [];
+    const again = spread.concat(beside).sort((a, b) => a.index - b.index);
+    const changes = early.concat(late, phrased, again).filter(c => c.from.replace(/\u00a0/g, ' ') !== c.to.replace(/\u00a0/g, ' '));
     for (const c of changes) if (!c.why) c.why = reason(c.from, c.to);
     return { out: again.length ? applyChanges(after, again) : after, changes };
+  }
+
+  function besides(text, spots) {
+    const found = [];
+    let reach = 0;
+    for (const [x, y] of spots) {
+      if (x < reach) continue;
+      const start = Math.max(0, text.slice(0, x).search(/[^.!?\n]*$/));
+      const stop = text.slice(y).search(/[.!?\n]/);
+      reach = stop < 0 ? text.length : y + stop + 1;
+      for (const c of confused(text.slice(start, reach))) found.push({ ...c, index: c.index + start });
+    }
+    return found;
   }
 
   function ownRanges(own, text, done) {
@@ -3624,6 +5274,7 @@ const speller = (() => {
     }
     if (PARAMS.phrases) for (const c of phraseRules(loud ? quiet(text) : text, true)) dress.push({ from: c.from, index: c.index, options: [c.to], why: 'разговорное написание, не менял' });
     dictionary(loud ? quiet(text) : text, picks);
+    for (const c of confused(loud ? quiet(text) : text, true)) if (![...picks, ...dress].some(d => d.index < c.index + c.from.length && c.index < d.index + d.from.length)) picks.push(c);
     for (let i = picks.length - 1; i >= 0; i--) if (dress.some(d => d.index < picks[i].index + picks[i].from.length && picks[i].index < d.index + d.from.length)) picks.splice(i, 1);
     picks.push(...dress);
     picks.sort((a, b) => a.index - b.index);
@@ -3642,7 +5293,12 @@ const speller = (() => {
     twoMemo.clear();
   }
 
-  return { check, flag, suggest, setLearned, PARAMS, reset, edits1, twoEdit, isName };
+  function ruled(code, word) {
+    const rules = loadRules()[code];
+    return rules ? rules.words.get(word) : undefined;
+  }
+
+  return { check, flag, suggest, setLearned, PARAMS, reset, edits1, twoEdit, isName, placeNames, decide, ruled };
 })();
 
 const latin = (() => {
@@ -3657,25 +5313,31 @@ const latin = (() => {
   };
   let skipRe = null;
   let endRe = null;
+  let startRe = null;
+  let deadKeys = null;
+  const weights = new Map();
   const SKIP = { test: tok => {
     if (!skipRe) {
       const lettered = (ch, v) => /[\p{L}'’-]/u.test(layouts.convert(ch, 'en', N(), v)) || [...'aeiouyzcnrsdlt'].some(x => {
         const c = layouts.convert(ch + x, 'en', N(), v);
-        return [...c].length === 1 && /\p{L}/u.test(c);
+        return /^(?:(?!\p{Lm})\p{L})+$/u.test(c);
       });
       const keep = [...CODE_CHARS].filter(ch => !layouts.variants().some(v => lettered(ch, v)));
       const cls = keep.map(ch => `\\${ch}`).join('');
-      skipRe = new RegExp(`${cls ? `[${cls}]|` : ''}^[a-z][a-z0-9+.-]*:\\/\\/|^www\\.|\\S@\\S+\\.[a-z]{2,}|\\.[a-z]{2,4}\\/.`, 'i');
-      const ends = [...CODE_CHARS].filter(ch => layouts.variants().some(v => /^[.,;:!?]$/.test(layouts.convert(ch, 'en', N(), v))));
+      skipRe = new RegExp(`${cls ? `[${cls}]|` : ''}^[a-z][a-z0-9+.-]*:\\/\\/|^www\\.|^(?:ctrl|alt|shift|win|cmd|super|meta|strg|altgr|fn|maj|may[uú]s|del|entf|esc|tab)\\+|&#?[a-z\\d]+;|^<\\/?[a-z]+\\d?>|\\S<\\/(?:a|b|i|p|em|li|ul|td|tr|div|span|strong|h\\d)>$|\\S@\\S+\\.[a-z]{2,}|\\.[a-z]{2,4}\\/.`, 'i');
+      const ends = [...CODE_CHARS].filter(ch => layouts.variants().some(v => /^[.,;:!?)"]$/.test(layouts.convert(ch, 'en', N(), v))));
       endRe = ends.length ? new RegExp(`(?:(?<=\\S)|^)[${ends.map(ch => (/[\\\]^-]/.test(ch) ? `\\${ch}` : ch)).join('')}]+$`, 'u') : null;
+      const starts = [...CODE_CHARS].filter(ch => layouts.variants().some(v => /^[¿¡("]$/.test(layouts.convert(ch, 'en', N(), v))));
+      startRe = starts.length ? new RegExp(`^[@"(]*[${starts.map(ch => (/[\\\]^-]/.test(ch) ? `\\${ch}` : ch)).join('')}]+(?=[\\p{L}\\d'"\\[{])`, 'u') : null;
     }
-    return skipRe.test(endRe ? tok.replace(endRe, '') : tok);
+    const inner = endRe ? tok.replace(endRe, '') : tok;
+    return skipRe.test(startRe ? inner.replace(startRe, '') : inner);
   } };
   const ODD = /[_[\]{}\\|^~`<>=]/;
   const ODD_ALL = /[_[\]{}\\|^~`<>=]/g;
   const SYMBOLISH = /[_[\]{}\\|^~`<>=+*#$%&@]/;
   const TOKEN = /^[«"“„(¿¡]*[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*['’]?[»"”),.;:!?…]*$/u;
-  const PARAMS = { sure: 2.5, margin: 2.0, weakMargin: 1.0, accentDominance: 1.0, accentPick: 1.5, accentFix: 2.0, accentKnownMax: 4.5, englishZipf: 3.0, shortLen: 2, loneZipf: 5.5, ctxSure: 0.95, ctxPrior: 0.995, ctxSmooth: 20, ctxTemper: 0.7, ctxPriorPow: 1, ctxCaps: 5, ctxCapsSure: 0.99, ctxOne: 0.98, ctxFix: 0.9, ctxName: 0.5, digitWord: 7.0, toneSure: 0.98, toneMix: 5, toneForms: 12, dottedZipf: 3.5, dottedMargin: 1.0, stemZ: 1.0 };
+  const PARAMS = { sure: 2.5, margin: 2.0, weakMargin: 1.0, accentDominance: 1.0, accentPick: 1.5, accentFix: 2.0, accentKnownMax: 4.5, englishZipf: 3.0, shortLen: 2, loneZipf: 5.5, ctxSure: 0.95, ctxPrior: 0.995, ctxSmooth: 20, ctxTemper: 0.7, ctxPriorPow: 1, ctxCaps: 5, ctxCapsSure: 0.99, ctxOne: 0.98, ctxFix: 0.9, ctxName: 0.5, digitWord: 7.0, toneSure: 0.98, toneMix: 5, toneForms: 12, dottedZipf: 3.5, dottedMargin: 1.0, stemZ: 1.0, lineSure: 5, lineKeep: 3, lineOwn: 4, deadFirst: 6.5, deadInside: 4, deadZipf: 4 };
   let strips = null;
   let index = null;
   let ctxIndex = null;
@@ -3685,28 +5347,29 @@ const latin = (() => {
   const on = () => pair.latinOnly();
   const restores = () => tables().length > 0;
   const words = s => s.match(WORD_RE) || [];
-  const letters = s => words(s).join('').length;
+  const letters = s => words(s).join('').replace(/['’]/g, '').length;
   const z = (code, w) => lang.zipf(code, w.toLowerCase());
-  const valid = (code, w) => lang.validWord(code, w.toLowerCase());
-  const known = (code, w) => z(code, w) > 0 || valid(code, w);
-  function one(w, c) {
+  const valid = (code, w) => code !== 'en' && lang.validWord(code, w.toLowerCase());
+  const known = (code, w) => (z(code, w) > 0 && !(code === 'en' && lang.seldom(code, w.toLowerCase()))) || valid(code, w);
+  function one(w, c, either) {
     const zz = z(c, w);
-    if (zz > 0) return zz;
-    if (valid(c, w)) return 1;
+    if (zz > 0) return c === 'en' && lang.seldom('en', w.toLowerCase()) ? (either ? 0 : 1) : zz;
     const cut = c === 'en' ? -1 : Math.max(w.lastIndexOf("'"), w.lastIndexOf('’'));
-    if (cut > 0 && cut <= 6 && cut < w.length - 2 && ((ELISION.has(c) && ELIDED[c].has(w.slice(0, cut).toLowerCase())) || (cut >= 2 && /^[\p{Lu}\d]/u.test(w)))) {
+    const elided = cut > 0 && ELISION.has(c) && ELIDED[c].has(w.slice(0, cut).toLowerCase());
+    if (cut > 0 && cut <= 6 && ((cut < w.length - 2 && (elided || (cut >= 2 && /^[\p{Lu}\d]/u.test(w)))) || (elided && cut === w.length - 2 && z(c, w.slice(-1)) >= 5.5))) {
       const head = one(w.slice(0, cut), c);
       const tail = one(w.slice(cut + 1), c);
       if (head > 0 && tail > 0) return Math.min(head, tail);
     }
-    return 0;
+    return valid(c, w) ? 1 : 0;
   }
-  const best = (w, codes) => Math.max(...codes.map(c => one(w, c)));
+  const best = (w, codes, either = codes.length > 1) => Math.max(...codes.map(c => one(w, c, either)));
 
-  function score(s, codes) {
+  function score(s, codes, either) {
     const ws = words(s);
     if (!ws.length) return -1;
-    const parts = Math.min(...ws.map(w => (ws.length > 1 && [...w].length < 2 ? Math.min(1, best(w, codes)) : best(w, codes))));
+    if (ws.length > 1) either = true;
+    const parts = Math.min(...ws.map(w => (ws.length > 1 && [...w].length < 2 ? Math.min(1, best(w, codes, either)) : best(w, codes, either))));
     const whole = s.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, '');
     if (ws.length > 1 && /^[\p{L}\d]+(?:-[\p{L}\d]+)+$/u.test(whole)) return Math.max(parts, ...codes.map(c => z(c, whole)));
     return parts;
@@ -3950,6 +5613,31 @@ const latin = (() => {
     return tone ? telexTone(base, tone) : [base];
   }
 
+  function vni(word, loose) {
+    if (!pair.get().telex || !/^[a-z]+(?:[1-9]{1,2}[a-z]*){1,4}$/i.test(word) || (!loose && !/[a-z]\d*[a-z]/i.test(word)) || (!loose && (MODEL.test(word) || CODE.test(word)))) return [];
+    let base = '';
+    let tone = '';
+    for (const ch of word.toLowerCase()) {
+      if (/[a-z]/.test(ch)) {
+        base += ch;
+        continue;
+      }
+      if (ch <= '5') {
+        if (tone) return [];
+        tone = 'sfrxj'[Number(ch) - 1];
+        continue;
+      }
+      const before = base;
+      if (ch === '9') base = base.replace(/^d/, 'đ');
+      else if (ch === '8') base = base.replace(/a(?=[^a]*$)/, 'ă');
+      else if (ch === '6') base = base.replace(/[aeo](?=[^aeo]*$)/, c => ({ a: 'â', e: 'ê', o: 'ô' })[c]);
+      else if (/[uư]o/.test(base)) base = base.replace(/[uư]o/, 'ươ');
+      else base = base.replace(/[ou](?=[^ou]*$)/, c => ({ o: 'ơ', u: 'ư' })[c]);
+      if (base === before) return [];
+    }
+    return tone ? telexTone(base, tone) : [base];
+  }
+
   function broken(p) {
     const gaps = p.match(/(?<=\p{L})[^\p{L}\s]+(?=\p{L})/gu) || [];
     return gaps.length >= 2 || gaps.some(g => ODD.test(g));
@@ -3979,11 +5667,225 @@ const latin = (() => {
     return c.slice(0, c.length - b.length) + a;
   }
 
+  function own(p, v) {
+    const cry = /(?<=[^!])!+["'”»)]*$/.exec(p);
+    if (cry && /\p{L}/u.test(layouts.convert('!', 'en', N(), v))) return layouts.convert(p.slice(0, cry.index), 'en', N(), v) + cry[0];
+    return layouts.convert(p, 'en', N(), v);
+  }
+
+  const NUMBER = /^[([«"'„“¿¡]*[+\-–−]?\d[\d.,:;\/–\-%°ªº]*[)\]»"'“”.,;:!?…]*$/;
+  const MARKS = /^[-–—•*.,;:!?…"'«»„“”()\/&+¿¡]+$/;
+  const MODEL = /^(?:[A-Z]{1,3}-?\d{1,4}|mp[34]|h[1-6]|ps[1-5]|gta\d|win\d{1,2}|i[3579]|g\d{1,2}|covid\d\d)$/;
+  const CODE = /^(?:(?:[ckdm]?m|dm)[23]|\d+(?:[.,]\d+)?(?:[ckdmn]?m|k?g|m?l|mah|[kmgt]b|[kmg]?hz|k?wh?|k?v|px|pt|fps|st|nd|rd|th|x|d|h|s|k|min|[ap]m)[²³]?)$/i;
+  const STRANGE = /[_[\]{}\\|^~`<>=$#@*´¨ˇ]/g;
+
+  function weight(s, codes) {
+    const key = `${codes[0]}${codes.length} ${s}`;
+    if (weights.has(key)) return weights.get(key);
+    if (weights.size > 50000) weights.clear();
+    const value = weigh(s, codes);
+    weights.set(key, value);
+    return value;
+  }
+
+  function weigh(s, codes) {
+    if (NUMBER.test(s)) return 2;
+    const given = score(s, codes);
+    if (given < 0) return MARKS.test(s) ? 1 : -3;
+    const whose = given <= 0 && codes.includes('en') && /^[^\p{L}\d]*([A-Za-z]+)'s[^\p{L}\d]*$/u.exec(s);
+    const base = whose ? Math.max(0, score(whose[1], ['en']) - 1) : given === 1 && words(s).some(w => codes.some(c => valid(c, w))) ? 3 : given;
+    const core = s.replace(/^[(«"'„“”¿¡]+|[)»"'“”.,;:!?…]+$/gu, '');
+    let sum = base > 0 ? Math.min(base, 7) - 3 : -3;
+    if (/\p{L}\d|\d\p{L}/u.test(core)) sum = CODE.test(core) || MODEL.test(core) ? 1 : sum - 3;
+    sum -= 2 * (core.match(/(?<=[\p{L}\p{M}\d])[^\p{L}\p{M}\d\s'’\-–.\/&_[\]{}\\|^~`<>=$#@*´¨ˇ]+(?=\p{L})/gu) || []).length;
+    return sum;
+  }
+
+  function deads(v) {
+    if (!deadKeys) deadKeys = new Map();
+    if (!deadKeys.has(v)) {
+      const p = pair.get();
+      const set = v ? p.variants[v] : p.keys;
+      const nat = Array.isArray(set[N()]) ? set[N()] : [...set[N()]];
+      deadKeys.set(v, new Set((Array.isArray(set.en) ? set.en : [...set.en]).filter((x, i) => [...x].length === 2 && [...nat[i]].length === 1)));
+    }
+    return deadKeys.get(v);
+  }
+
+  const PARTNER = { "'": "'", '"': '"', '[': ']', '{': '}', '`': '`', '|': '|', '~': '~', '^': '^' };
+
+  function paired(p, v, text) {
+    const set = deads(v);
+    for (const [open, shut] of [['[', ']'], ['{', '}']]) {
+      if (!set.size || (!p.includes(open) && !p.includes(shut))) continue;
+      const a = text.indexOf(open);
+      if (a >= 0 && text.indexOf(shut, a) > a && text.split(open).length === text.split(shut).length) return true;
+    }
+    return false;
+  }
+
+  function pressed(p, zc, v, line, at) {
+    const set = deads(v);
+    if (!set.size) return 0;
+    let sum = 0;
+    for (let i = 0; i + 1 < p.length; i++) {
+      if (!set.has(p.slice(i, i + 2)) || (i > 0 && p[i] === "'" && score(p, [N(), 'en']) > 0)) continue;
+      const shut = PARTNER[p[i]];
+      if (shut && line.count(shut) > (shut === p[i] ? 1 : 0) && line.shut(shut) > at + i) continue;
+      if (i === 0 || !/[\p{L}\p{M}]/u.test(p[i - 1])) {
+        if (p[i] !== '#' && zc >= (/['"]/.test(p[i]) ? PARAMS.deadZipf : 2.5)) sum += PARAMS.deadFirst;
+      } else if (/[=+]/.test(p[i])) {
+        if (zc >= (letters(p) < 3 ? 5.5 : 2.5) || (/^\p{L}{2,}[=+]\p{L}+[.,;:!?)]*$/u.test(p) && letters(p) >= 4)) sum += PARAMS.deadInside;
+      } else if (zc >= 2.5 || p[i] !== "'" || !/(?:^|[^\p{L}])(?:[ldjmtscnok]|qu|al|all|del|dell|nell|un)$/iu.test(p.slice(0, i))) sum += PARAMS.deadInside;
+    }
+    return sum;
+  }
+
+  const TAILED = /\p{L}[+§=&]+$/u;
+
+  function lineView(text) {
+    const known = new Map();
+    const once = (key, make) => {
+      if (!known.has(key)) known.set(key, make());
+      return known.get(key);
+    };
+    return {
+      text,
+      count: ch => once(ch, () => text.split(ch).length - 1),
+      shut: ch => once(`${ch}.`, () => {
+        for (let i = text.lastIndexOf(ch); i > 0; i = text.lastIndexOf(ch, i - 1)) if (/[\p{L}.,!?]/u.test(text[i - 1]) && !/\p{L}/u.test(text[i + 1] || '')) return i;
+        return -1;
+      }),
+      quote: () => once('quote', () => text.search(/(?:^|[\s(«"„“])'/)),
+      opening: () => once('opening', () => text.search(/(?:^|\s)'/)),
+      closed: () => once('closed', () => /\p{L}'(?!\p{L})/u.test(text)),
+    };
+  }
+
+  function household(parts, from, to, usable) {
+    const nat = N();
+    const keep = new Map();
+    let own = 0;
+    let alien = 0;
+    for (let i = from; i < to; i++) {
+      const p = parts[i];
+      if (i % 2 || !p || !usable(p, i) || !/\p{L}/u.test(p) || /\d/.test(p)) continue;
+      const a = score(p, [nat]);
+      const b = score(p, ['en']);
+      if (a > 0 && a >= b - 1) own++;
+      else if (b > 0) alien++;
+    }
+    const home = own >= 2 && own > 1.5 * alien;
+    return { home, away: alien >= 2 && alien > 1.5 * own, near: own > alien, keep, line: lineView(parts.slice(from, to).join('')) };
+  }
+
+  function typedWeight(p, { home, away }, open) {
+    const nat = N();
+    const odd = (p.match(STRANGE) || []).length;
+    let sum = Math.max(weight(p, [nat]) - (away && /[^\x00-\x7f]/.test(p) ? 2 : 0), weight(p, ['en']) - (home ? 2 : 0));
+    const stuck = /^[;:,)!?\]}]\p{L}/u.test(p) && !/^(?::['-]?[DPpOoSsXxcCvV]|;['-]?[DPp])$/.test(p);
+    if ((odd || stuck) && words(p).every(w => w.length < 2)) sum = Math.min(sum, 0);
+    if (stuck) sum -= 4;
+    if (home && !open && /\p{L}'[.,;:!?)]*$/u.test(p)) sum -= 3;
+    return sum - 2 * (odd - (/\p{L}\*+[.,;:!?)]*$/u.test(p) ? 1 : 0)) - (TAILED.test(p) ? 1.5 : 0);
+  }
+
+  function clues(p, c, dir, v, line, at, { home, near }, last) {
+    const { text } = line;
+    const nat = N();
+    if (MODEL.test(p.replace(/[.,:;!?)"]+$/, '')) || /^[a-z]\d$/.test(p)) {
+      const before = text.slice(Math.max(0, at - 24), at);
+      if (/^\p{Lu}/u.test(p) && !/(?:^|[.!?:»"”)]\s+)[(«"„]*$/.test(before)) return -9;
+      if (/(?:audi|kelias|kelio|kelyje|plentas|formatas|formato)\s$/iu.test(before) || /^\s*(?:format|lap|dyd|popier|keli|plent|baterij|auto|modeli|šrift)/iu.test(text.slice(at + p.length))) return -9;
+    }
+    if (dir !== 'en>ru') {
+      if (last && score(c, ['en']) > 0 && ((/\p{L}_$/u.test(p) && /\?$/.test(c)) || (/\p{L}'$/u.test(p) && /!$/.test(c) && line.opening() < 0))) return 5;
+      return /^[A-Za-z]+'(?:t|s|re|ll|ve|d|m)(?![A-Za-z])/.test(c) && score(p, [nat, 'en']) < 3 ? 2 : 0;
+    }
+    if (/^\d{1,2}>[0-5]\d[.,;!?]*$/.test(p) && /^\d{1,2}:[0-5]\d/.test(c)) return home ? 5 : 0;
+    const own = words(c);
+    if (!/\p{L}/u.test(p) || !own.length) return 0;
+    let sum = 0;
+    if (last && /\p{L}[_$&]$/u.test(p) && /\p{L}[?!]$/u.test(c)) sum += near || score(p, [nat]) > 0 ? 6 : 4;
+    if (last && /\p{L}\/[`"']?$/u.test(p) && /\.["']?$/.test(c) && (near || score(p, [nat]) > 0)) sum += 5;
+    if (/\p{L}\d|\d\p{L}/u.test(p) && !/\d/.test(c) && own.length === 1 && z(nat, own[0]) >= 3) sum += home ? 3 : 2;
+    const core = c.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, '');
+    if (/\p{L}\/\p{L}/u.test(p) && /^\p{L}+(?:-\p{L}+)+$/u.test(core) && (z(nat, core) >= 3 || (/^\p{Lu}{2,}-\p{Ll}{1,3}$/u.test(core) && ['hr', 'sl', 'sr'].includes(nat)))) sum += 5;
+    if (nat === 'fr' && /\p{L}\d/u.test(p) && /-(?:t-)?(?:ils?|elles?|on|ce|je|tu|vous|nous|moi|toi|les?|la|lui|leur|y|en)[.,;:!?)]*$/i.test(c)) sum += 3;
+    if (own.length !== 1) return sum;
+    const zc = z(nat, own[0]);
+    const cut = /^[«"“(]*(\p{L}+)-(?=[aeiouhàèéìòùáíóúâêîôûëïü])/iu.exec(p);
+    if (cut && ELISION.has(nat) && ELIDED[nat].has(cut[1].toLowerCase()) && c[p.indexOf('-')] === "'" && !/^t-(?:il|elle|on)/i.test(p)) sum += 6;
+    if (nat === 'it' && /^po-[.,;:!?)]*$/i.test(p)) sum += 5;
+    if (nat === 'it' && /^(?:per|ci);$/i.test(p)) sum += 7;
+    if (nat === 'de' && zc >= 3 && /\p{L}-\p{L}/u.test(p) && /ß/.test(core) && !/-/.test(core)) sum += 3;
+    if (deads(v).size && sentenceLang(text, at) === nat) sum += pressed(p, zc, v, line, at);
+    if (nat === 'es' && /^[=+]\p{L}/u.test(p) && ((/^¿/.test(c) && /_\s*$/.test(text.slice(-40))) || (/^¡/.test(c) && /!\s*$/.test(text.slice(-40))))) sum += 5;
+    if (!sum && home && zc >= 5 && /^'\p{L}/u.test(p) && !line.closed()) sum += 7;
+    if (!sum && home && zc >= 3 && (score(p, [nat]) <= 0 || (score(p, [nat]) < 4.5 && score(p, ['en']) >= score(p, [nat]))) && /[^\x00-\x7f]/.test(own[0]) && !/[^\x00-\x7f]/.test(p)) sum += 5;
+    if (!sum && zc < 1 && words(p).length === 1 && own[0].length >= 6 && score(p, [nat, 'en']) <= 0) sum += Math.max(-3, Math.min(3, 0.6 * (lang.letters(nat, own[0].toLowerCase()) - lang.letters(nat, words(p)[0].toLowerCase()))));
+    return sum;
+  }
+
+  function awkward(p, c, dst) {
+    if (dst === 'en') return (/^[^\x00-\x7f]/.test(p) && /^[^\p{L}\d"“(]\p{L}/u.test(c)) || /\p{L}\.\d|\p{L}[;:,[\]\\/=-][.,;:!?]$/u.test(c) || (/é[.,;:!?)"]*$/i.test(p) && z('en', (words(p)[0] || '').normalize('NFD').replace(/\p{M}/gu, '')) >= 2);
+    if (/^[;:,!?)]\p{L}|^'\p{L}(?!\p{L})|\($/u.test(c) || /^t-(?:il|elle|on)/i.test(p)) return true;
+    return /(?:^|[^\p{L}])\p{L}{1,4}'[^aeiouhyàâæéèêëîïôœùûüáíóúãõ]/iu.test(c) && /-/.test(p) && !/'/.test(p);
+  }
+
+  function unmade(p, c, v) {
+    if (pair.get().telex && /[\u0300\u0301\u0303\u0309\u0323]/.test(p.normalize('NFD'))) return true;
+    const set = deads(v);
+    for (let i = 0; set.size && i + 1 < c.length; i++) {
+      if (set.has(c.slice(i, i + 2)) && !(c[i] === "'" && /[A-Za-z]/.test(c[i - 1] || '')) && !p.includes(c.slice(i, i + 2))) return true;
+    }
+    return false;
+  }
+
+  function lineOf(parts, from, to, dir, v, usable, house, last) {
+    const nat = N();
+    const [src, dst] = dir === 'en>ru' ? ['en', nat] : [nat, 'en'];
+    const list = [];
+    let sum = 0;
+    let full = 0;
+    const line = house.line;
+    let next = 0;
+    for (let i = from; i < to; i += 1) {
+      const p = parts[i];
+      const at = next;
+      next += p.length;
+      const c = i % 2 === 0 && p ? (src === 'en' ? own(p, v) : layouts.convert(p, src, dst, v)) : p;
+      if (!usable(p, i) && !(i % 2 === 0 && c !== p && /\d/.test(c) && ((!/\p{L}/u.test(p) && NUMBER.test(c)) || /^\d[\d.,]*-\p{L}+[.,:;!?)]*$/u.test(c)))) continue;
+      if (c === p) {
+        if (dir === 'en>ru' && /[^\x00-\x7f]/.test(words(p).join(''))) sum -= PARAMS.lineOwn;
+        continue;
+      }
+      if (!house.keep.has(i)) house.keep.set(i, typedWeight(p, house, line.quote() >= 0 && line.quote() <= at));
+      if (dst === 'en' && unmade(p, c, v)) continue;
+      const plain = Math.max(weight(c, [dst]), dst === 'en' ? -9 : weight(c, ['en']) - 2);
+      const flip = plain - 4 * (c.match(STRANGE) || []).length - (TAILED.test(c) || (/\p{L}-$/u.test(c) && !/-$/.test(p)) ? 3 : 0) - (awkward(p, c, dst) ? 4 : 0);
+      const clue = clues(p, c, dir, v, line, at, house, last(i));
+      const gain = flip - house.keep.get(i) + clue;
+      const holes = plain < 0 ? (p.match(/(?<=\p{L})[^\p{L}\p{M}\s'’.\/&@-](?=\p{L})/gu) || []).length - (c.match(/(?<=\p{L})[^\p{L}\p{M}\s'’-](?=\p{L})/gu) || []).length : 0;
+      const most = Math.min(6, (plain < 0 ? (holes > 1 ? 4 : 2) : words(p).join(' ') === words(c).join(' ') ? 1 : 6) + Math.max(0, clue));
+      if (/\p{L}/u.test(p) || clue) sum += Math.max(-6, Math.min(most, gain));
+      else if (/\p{L}/u.test(c)) sum += Math.max(-6, Math.min(ODD.test(p) && words(c).length === 1 && z(dst, words(c)[0]) >= PARAMS.loneZipf ? 3 : 0, gain));
+      if (dir === 'en>ru' && !/[\p{L}\d]/u.test(p) && !MARKS.test(p) && NUMBER.test(c)) sum += 1.5;
+      full += gain;
+      if (sum < -30) return { sum, full, list: [] };
+      list.push({ i, c, gain, digits: /^\d+[.,:;!?)]*$/.test(p) });
+    }
+    return { sum, full, list };
+  }
+
   function convert(text, opts = {}) {
     const mode = opts.mode || 'auto';
     const nat = N();
-    const parts = text.split(/(\s+)/);
-    const usable = (p, i) => i % 2 === 0 && p && !SKIP.test(p);
+    const parts = text.split(mode === 'auto' && STRUCK.test(text) ? /(\s+|~~)/ : /(\s+)/);
+    const bullet = (p, i) => /^[-*>#•–—]$/.test(p) && i + 2 < parts.length && (i === 0 || /\n/.test(parts[i - 1]) || (i === 2 && !parts[0]));
+    const named = mode === 'auto' && text.includes('@') ? parts.map((p, i) => mentioned(parts, i)) : [];
+    const usable = (p, i) => i % 2 === 0 && p && !SKIP.test(p) && !named[i] && !(mode === 'auto' && (bullet(p, i) || /^(?:[a-z][+=*/-]){2,}[a-z][.,;]?$/i.test(p)));
+    const closes = i => i + 2 >= parts.length || /\n/.test(parts[i + 1]) || !parts[i + 2];
     const lettered = parts.findIndex(p => /\p{L}/u.test(p));
     const ended = i => {
       let space = true;
@@ -3998,6 +5900,14 @@ const latin = (() => {
       return false;
     };
     let best = null;
+    const keyedWords = mode === 'auto' && pair.get().telex && /[a-z][1-9]/i.test(text) ? parts.filter(p => /\d/.test(p)) : [];
+    const typedVni = (() => {
+      const marks = keyedWords.map(p => Math.max(0, ...vni((/[a-z\d]+/i.exec(p) || [''])[0]).map(t => score(t, [nat]))));
+      const keys = keyedWords.map(p => Math.max(0, score(layouts.convert(p, 'en', nat), [nat])));
+      const sum = list => list.reduce((a, b) => a + b, 0);
+      return sum(keys) > sum(marks) ? 0 : marks.filter(x => x >= 3.5).length;
+    })();
+    const houses = new Map();
     for (const v of layouts.variants()) {
       const out = parts.slice();
       const stats = { 'en>ru': 0, 'ru>en': 0 };
@@ -4016,18 +5926,21 @@ const latin = (() => {
       } else {
         const plans = parts.map((p, i) => {
           if (!usable(p, i) || !/\p{L}/u.test(p)) return null;
-          const here = score(p, [nat, 'en']);
-          const options = [];
-          const a = layouts.convert(p, 'en', nat, v);
-          if (a !== p) options.push({ to: a, dir: 'en>ru', z: score(a, [nat]), n: words(a).length });
+          const digits = /\d/.test(p) ? /[a-z\d]+/i.exec(p)[0] : '';
+          const keyed = digits ? vni(digits, typedVni > 1).map(t => ({ to: p.replace(digits, shape(digits.replace(/\d/g, ''), t)), dir: 'en>ru', z: score(t, [nat]), n: 1, telex: true })).filter(o => o.z >= (typedVni > 1 ? 1.5 : 3.5)) : [];
+          const here = keyed.length ? 0 : score(p, [nat, 'en']);
+          const options = keyed;
+          const a = own(p, v);
+          const vowels = typedVni > 0 && keyed.length > 0;
+          if (a !== p && !vowels && !awkward(p, a, nat)) options.push({ to: a, dir: 'en>ru', z: score(a, [nat]), n: words(a).length });
           const b = layouts.convert(p, nat, 'en', v);
-          if (b !== p) options.push({ to: b, dir: 'ru>en', z: score(b, ['en']), n: words(b).length });
+          if (b !== p && !vowels && !unmade(p, b, v)) options.push({ to: b, dir: 'ru>en', z: score(b, ['en'], words(b).join('') === words(p).join('')), n: words(b).length });
           if (here <= 0) for (const t of telex(words(p).length === 1 ? words(p)[0] : '')) options.push({ to: p.replace(words(p)[0], shape(words(p)[0], t)), dir: 'en>ru', z: score(t, [nat]), n: 1, telex: true });
           if (a !== p && !options.some(o => o.z > 0) && broken(p) && words(a).length === 1 && stem(words(a)[0])) options.push({ to: a, dir: 'en>ru', z: PARAMS.stemZ, n: 1, stem: true });
           const len = letters(p);
           const keeps = o => {
             const lost = len - letters(o.to);
-            return o.telex || lost <= 0 || (here <= 0 && lost === 1 && /[.,;:!?]$/.test(o.to) && /\p{L}$/u.test(p));
+            return o.telex || lost <= 0 || (here <= 0 && lost === 1 && (o.dir === 'en>ru' || o.z > 1) && /[.,;:!?]$/.test(o.to) && /\p{L}$/u.test(p));
           };
           const fit = options.filter(o => o.z > 0 && words(o.to).length <= words(p).length && keeps(o)).sort((x, y) => y.z - x.z);
           const inner = fit.length > 0 && /\p{L}[^\p{L}\s-]+\p{L}/u.test(p) && words(fit[0].to).length < words(p).length;
@@ -4044,15 +5957,17 @@ const latin = (() => {
         const sure = plans.filter(pl => pl.len >= 3 && pl.good.z >= PARAMS.sure && (pl.here <= 0 || (pl.good.z - pl.here >= PARAMS.margin && real(pl, pl.good))) && !dotOnly(pl));
         const symbol = parts.some((p, i) => {
           if (!usable(p, i) || /\d/.test(p)) return false;
-          const c = layouts.convert(p, 'en', nat, v);
+          const c = own(p, v);
           if (c === p) return false;
           const ws = words(c);
-          if (!letters(p) && ODD.test(p) && /^[?!]$/.test(c) && new Set(text.match(ODD_ALL)).size === 1 && (i + 2 >= parts.length || /^\p{Lu}/u.test(parts[i + 2]))) return true;
+          if (!letters(p) && ODD.test(p) && /^[?!]$/.test(c) && new Set(text.match(ODD_ALL)).size === 1 && (closes(i) || /^\p{Lu}/u.test(parts[i + 2]))) return true;
           if (letters(p) <= 2 && (letters(p) > 0 ? score(p, [nat, 'en']) <= 0 : ODD.test(p)) && ws.length === 1 && letters(c) > letters(p) && z(nat, ws[0]) >= PARAMS.loneZipf) return true;
-          if (v !== layouts.variants()[0] && c.slice(0, -1) === p.slice(0, -1) && !/[\p{L}\p{M}]$/u.test(c) && !(/[.!?]$/.test(c) && (i + 2 >= parts.length || /^\p{Lu}/u.test(parts[i + 2])))) return false;
+          if (v !== layouts.variants()[0] && c.slice(0, -1) === p.slice(0, -1) && !/[\p{L}\p{M}]$/u.test(c) && !(/[.!?]$/.test(c) && (closes(i) || /^\p{Lu}/u.test(parts[i + 2])))) return false;
+          if (paired(p, v, text)) return false;
+          if (/^[=+]/.test(p) && /^[¿¡]/.test(c) && !(c[0] === '¡' ? /!/ : /[_?]/).test(parts.slice(i).join(''))) return false;
           return ODD.test(p) && !ODD.test(c) && TOKEN.test(c) && letters(p) > 0 && score(c, [nat]) > 0;
         });
-        const moved = parts.map((p, i) => (usable(p, i) ? layouts.convert(p, 'en', nat, v) : p)).join('');
+        const moved = parts.map((p, i) => (usable(p, i) ? own(p, v) : p)).join('');
         const shut = t => {
           let d = 0;
           for (const ch of t) {
@@ -4096,7 +6011,7 @@ const latin = (() => {
             const c = layouts.convert(p, from, to, v);
             if (c === p) return;
             const digit = /^\d$/.test(p) && words(c).length === 1 && z(to, words(c)[0]) >= PARAMS.digitWord;
-            const mark = /^[^\p{Ll}\s]$/u.test(p) && /^[?!:;]$/.test(c) && (i + 2 >= parts.length || /^[\p{Lu}«"]/u.test(parts[i + 2]));
+            const mark = /^[^\p{Ll}\s]$/u.test(p) && /^[?!:;]$/.test(c) && (closes(i) || /^[\p{Lu}«"]/u.test(parts[i + 2]));
             if (/^\d+$/.test(p) && !digit && !mark) return;
             const same = words(c).join(' ') === words(p).join(' ');
             const joined = !same && words(p).length > words(c).length && words(c).join('').replace(/['’]/g, '') === words(p).join('') && score(c, [to]) > 0;
@@ -4114,8 +6029,29 @@ const latin = (() => {
           if (!x.same) extra++;
         }
       }
-      const res = { out: out.join(''), stats, variant: v, gain, extra };
-      if (!best || res.gain > best.gain || (res.gain === best.gain && res.extra > best.extra)) best = res;
+      let line = 0;
+      if (mode === 'auto' && !typedVni) {
+        for (let from = 0; from < parts.length;) {
+          let to = from;
+          while (to < parts.length && !(to % 2 === 1 && /\n/.test(parts[to]))) to++;
+          if (!houses.has(from)) houses.set(from, household(parts, from, to, usable));
+          const ways = ['en>ru', 'ru>en'].map(dir => ({ dir, ...lineOf(parts, from, to, dir, v, usable, houses.get(from), closes) })).sort((x, y) => (y.sum >= PARAMS.lineSure) - (x.sum >= PARAMS.lineSure) || y.full - x.full);
+          const way = ways[0];
+          if (way.sum >= PARAMS.lineSure) {
+            line += way.full;
+            for (const t of way.list) {
+              if (t.gain <= -PARAMS.lineKeep || (t.digits && !(z(nat, words(t.c).join('')) >= (/^0\d/.test(parts[t.i]) ? 5.5 : PARAMS.digitWord))) || out[t.i] === t.c) continue;
+              if (out[t.i] === parts[t.i]) stats[way.dir]++;
+              out[t.i] = t.c;
+            }
+          }
+          from = to + 1;
+        }
+      }
+      const sense = layouts.variants().length > 1 ? out.reduce((sum, p, i) => (p === parts[i] || words(p).join(' ') === words(parts[i]).join(' ') ? sum : sum + Math.max(0, score(p, [nat, 'en']))), 0) : 0;
+      const res = { out: out.join(''), stats, variant: v, rank: [line, gain, extra, sense] };
+      const at = best ? res.rank.findIndex((x, i) => Math.abs(x - best.rank[i]) > 1e-9) : 0;
+      if (!best || (at >= 0 && res.rank[at] > best.rank[at])) best = res;
     }
     const dir = best.stats['ru>en'] > best.stats['en>ru'] ? 'ru>en' : mode === 'ru>en' ? 'ru>en' : 'en>ru';
     return { out: best.out, changed: best.out !== text, dir, stats: best.stats, segs: [], variant: best.variant };
@@ -4157,12 +6093,40 @@ const latin = (() => {
     return tables().length > 0 ? Math.max(0, ...accentOptions(lower).filter(o => adds(lower, o[0])).map(o => o[1])) : 0;
   }
 
+  function dressed(w, zw) {
+    if (valid(N(), w)) return null;
+    const opts = accentOptions(w).filter(o => adds(w, o[0]));
+    return opts.length && opts[0][1] - zw >= PARAMS.accentPick ? opts[0] : null;
+  }
+
   function adds(orig, cand) {
     if (/^[\x00-\x7f]*$/.test(orig)) return true;
     const a = [...orig];
     const b = [...cand];
     const t = tables()[0];
     return a.length === b.length && a.every((ch, i) => ch === b[i] || ch === t.get(b[i]));
+  }
+
+  const CLIPPED = new Set('po mo be di da va fa sta to te ve ca pie vo de co su pe a i que quie se me ma fe die tra so nu ste sti sto no vie to bono ho o'.split(' '));
+  const TICKS = { a: 'à', e: 'éè', i: 'ì', o: 'ò', u: 'ù' };
+
+  function tickAccents(text, changes) {
+    const spans = [];
+    if (!/['’]/.test(text)) return spans;
+    for (const m of text.matchAll(/(?<![\p{L}\p{M}\p{N}'’])((?:\p{L}+['’])?)(\p{L}*[aeiou])['’](?![\p{L}\p{M}\p{N}])/giu)) {
+      const word = m[2].toLowerCase();
+      if (CLIPPED.has(word)) continue;
+      const before = text.slice(Math.max(0, m.index - 80), m.index);
+      if (/(?<!\p{L})['‘]$/u.test(before) || (before.match(/(?<!\p{L})['‘](?=\p{L})/gu) || []).length > (before.match(/(?<=[\p{L}.,!?])['’](?!\p{L})/gu) || []).length) continue;
+      const fits = word === 'e' ? ['è'] : [...TICKS[word.slice(-1)]].map(c => word.slice(0, -1) + c).filter(w => z('it', w) >= 2 || valid('it', w)).sort((a, b) => z('it', b) - z('it', a));
+      if (!fits.length) continue;
+      const at = m.index + m[1].length;
+      const from = text.slice(at, at + word.length + 1);
+      const to = m[2] === m[2].toUpperCase() && (m[2].length > 1 || m[1] !== m[1].toLowerCase() || !m[1]) && m[2] !== word ? fits[0].toUpperCase() : shape(m[2], fits[0]);
+      changes.push({ from, to, index: at, options: [], why: 'пропущены надстрочные знаки' });
+      spans.push([m.index, at + from.length]);
+    }
+    return spans;
   }
 
   function accents(text) {
@@ -4172,17 +6136,25 @@ const latin = (() => {
     if (pair.get().telex) return toneMarks(text);
     const nat = N();
     const bare = bareText(text);
+    const ticked = nat === 'it' ? tickAccents(text, changes) : [];
     WORD_RE.lastIndex = 0;
     let m;
     const re = new RegExp(WORD_RE.source, 'gu');
     while ((m = re.exec(text)) !== null) {
       const w = m[0];
+      if (ticked.some(([a, z]) => m.index >= a && m.index < z)) continue;
+      if (/[[\]{}\\|=^~`<>\d]/.test(text[m.index - 1] || '') || /[[\]{}\\|=^~`\d]/.test(text[m.index + w.length] || '')) continue;
       const lower = w.toLowerCase();
       const single = w.length < 2;
       if (single ? !(bare && ctxGroup(strip(lower, tables()[0]))) : w === w.toUpperCase() && w !== lower) continue;
       const opts = accentOptions(lower).filter(o => adds(lower, o[0]));
       if (!opts.length) continue;
       const native = sentenceLang(text, m.index) === nat;
+      const told = native && !single ? speller.ruled(nat, lower) : undefined;
+      if (told !== undefined) {
+        changes.push({ from: w, to: shape(w, told), index: m.index, options: [], why: 'частая ошибка' });
+        continue;
+      }
       const ctx = bare && native ? ctxChoice(lower, opts, text, m.index) : null;
       if (ctx && ctx.p >= ctx.sure) {
         if (ctx.best !== lower && adds(lower, ctx.best)) changes.push({ from: w, to: shape(w, ctx.best), index: m.index, options: ctx.ranked.slice(1, 3).map(o => shape(w, o[0])).filter(o => o !== w), why: 'пропущены надстрочные знаки' });
@@ -4211,6 +6183,7 @@ const latin = (() => {
     }
     dottedI(text, changes, picks);
     questionWords(text, changes, picks);
+    if (ticked.length) changes.sort((a, b) => a.index - b.index);
     let out = '';
     let at = 0;
     for (const c of changes) {
@@ -4359,12 +6332,16 @@ const latin = (() => {
     strips = null;
     index = null;
     skipRe = null;
+    endRe = null;
+    startRe = null;
+    deadKeys = null;
+    weights.clear();
     ctxIndex = null;
     ctxGroups.clear();
     tonesIndex = null;
   }
 
-  return { on, restores, convert, accents, stripped, accentZipf, telex, known, sentenceLang, reset, PARAMS };
+  return { on, restores, convert, accents, stripped, accentZipf, dressed, telex, known, sentenceLang, reset, PARAMS };
 })();
 
 const smart = (() => {
@@ -4373,9 +6350,8 @@ const smart = (() => {
   let variant = '';
   const convert = (text, from, to, v) => layouts.convert(text, K(from), K(to), v === undefined ? variant : v);
 
-  const PARAMS = { kappa: 1.5, tau: 2.25, rho: 12.0, bias: 3.0, resid: 0.3, noLetters: 10.0, bothOov: 0.0, bothOovNative: 0, validZipf: 2.5, quoteOov: 4.0, tailPenalty: 0.5, tailMargin: 4, acronymZipf: 3.0, typoZipf: 3.0, slipZipf: 4.0, mixedZipf: 3.0, digitWordZipf: 7.0, accentLoss: 0.5, seenShort: 20, seenLong: 5, seenSure: 50, seenEnglish: 4.0, translitOov: 20 };
+  const PARAMS = { kappa: 1.5, tau: 2.25, rho: 12.0, bias: 3.0, resid: 0.3, noLetters: 10.0, validZipf: 2.5, quoteOov: 4.0, tailPenalty: 0.5, tailMargin: 4, acronymZipf: 3.0, typoZipf: 3.0, slipZipf: 4.0, mixedZipf: 3.0, digitWordZipf: 7.0, accentLoss: 0.5, translitOov: 20, soberRun: 2, soberZipf: 2.5, oddLetters: -4.6, heldZipf: 4, seldomBonus: 3, weigh: { prior: 4.1, first: 2.5, split: 2.5, oovNative: -3.9, oovLatin: -7, tech: 1.5, title: 3, mixed: 6, caps: 2.7, shift: 2.4, digits: 8, unit: 4, unknown: 4 }, judge: { initials: -11, prior: 5.2, first: 2.8, jump: 0.7, again: 2.6, stay: 2, phrase: 3.9, english: 1.9, lone: 0.35, next: 0.55, oovEn: -3.95, oovIso: -7.8, unknown: 3, tech: 2.2, flag: 8, tiny: 3.85, floor: -99, capsLone: 1.2, leave: 2.8, wrong: 0.4, letter: 4, anyLat: -12, eachLat: 2.95, anyNat: -15.2, eachNat: 3.15, slash: 2.2, point: 6.1, bare: 3.5, reply: 2.3, camel: 10, single: 0.8, code: 3.7 } };
 
-  const ACRONYMS = new Set('ssd hdd usb pdf kde cpu gpu ram rom api url html css sql php ios ui ux ai cd dvd gps sms vpn dns ip tcp udp http https json xml csv hdmi lan wifi wlan nfc bios uefi iso gnu nasa fbi cia usa eu ceo cto hr seo crm erp doc docx xls xlsx ppt txt png jpg jpeg gif svg mp3 mp4 avi mkv zip rar tar gz exe apk app lol omg btw fyi asap faq diy gmt utc usd eur gb mb kb tb khz mhz ghz fps dpi rpm kwh mah gbps mbps ssh ftp git npm sdk ide cli gui os pc ok it pr qa tv dj vip lte vr ar id bmw ibm amd msi hp lg ps ea gta nba nfl bbc cnn ufc mma mms rtx gtx nvme oled lcd led sim imei pin otp kpi mvp roi smm rgb hdr ips atx psu nas raid ntfs gpt llm ocr pvp pve npc rpg mmo afk wtf irl'.split(' '));
   const UNITS = new Set('к кк т тыс млн млрд р руб кг г гр км м см мм л мл гб мб кб тб гц кгц мгц ггц вт квт шт мин ч сек с лет год мес х е й я го ти ой ый ая ое ые ых'.split(' '));
 
   const ZH_HOSTS_UK = new Set(['що', 'ну', 'так', 'та', 'це', 'вже', 'а', 'і', 'й', 'але', 'ти', 'ми', 'ви', 'я', 'він', 'вона', 'вони', 'там', 'тут', 'тоді', 'все', 'як', 'коли', 'де', 'куди', 'хто']);
@@ -4411,7 +6387,10 @@ const smart = (() => {
 
   const ODD_RE = /[`~@#$^&{}\[\]<>|\\₴]/g;
   const ODD_EN_RE = /[`~@#^&{}\[\]<>|\\]/g;
+  const ORPHAN = /(?:^|[^\p{L}\p{M}])\p{M}/u;
 
+  let natWords = null;
+  const nativeWords = () => natWords || (natWords = N() === 'ru' ? /[А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)*/g : new RegExp(`[${NAT()}]+(?:-[${NAT()}]+)*`, 'g'));
   const PART_RE = {
     get ru() { return pair.partRe(N()); },
     en: /[A-Za-z]+(?:'[A-Za-z]+)*/g,
@@ -4467,6 +6446,15 @@ const smart = (() => {
     return null;
   }
 
+  function zigzag(tok) {
+    const pieces = tok.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) || [];
+    if (pieces.some(w => w.length > 2 && lang.zipf('en', w.toLowerCase()) >= 3)) return false;
+    const text = convert(tok, 'en', 'ru');
+    const own = text.toLowerCase();
+    if (!/^[а-яё]{3,}$/.test(own) || lang.zipf('en', tok.toLowerCase())) return false;
+    return lang.zipf('ru', own) >= 2.5 || text.match(/[А-ЯЁ]+(?![а-яё])|[А-ЯЁ]?[а-яё]+/g).every(w => lang.zipf('ru', w.toLowerCase()) >= 4);
+  }
+
   function analyze(tok) {
     let ru = 0;
     let en = 0;
@@ -4490,7 +6478,7 @@ const smart = (() => {
     if (typed === 'en' && !fixed) {
       for (const re of FIXED_RES) {
         if (CAMEL_RES.includes(re) && shiftLetters()) continue;
-        if (re.test(tok)) { fixed = true; break; }
+        if (re.test(tok)) { fixed = !(CAMEL_RES.includes(re) && N() === 'ru' && zigzag(tok)); break; }
       }
     }
     return { typed, fixed };
@@ -4527,7 +6515,8 @@ const smart = (() => {
       const alt = latin.accentZipf(word);
       if (alt > 0) return { lp: Math.log(10) * (lang.PARAMS.slope * (alt - PARAMS.accentLoss - 6) - 3), hit: true };
     }
-    return { lp: lang.logProb(real, word), hit: lang.isWord(real, word) };
+    const rare = real === 'en' && lang.seldom('en', word.toLowerCase());
+    return { lp: lang.logProb(real, word, rare ? (converted ? 0 : PARAMS.seldomBonus) : undefined), hit: !(rare && converted) && lang.isWord(real, word) };
   }
 
   function scoreReading(text, target, converted) {
@@ -4554,7 +6543,8 @@ const smart = (() => {
     }
     const odd = text.match(target === 'en' ? ODD_EN_RE : ODD_RE);
     if (odd) sum -= PARAMS.rho * odd.length;
-    if (target === 'en' && /^[,.;'[\]][A-Za-z]/.test(text)) sum -= PARAMS.rho;
+    const held = target === 'en' && !converted && /^'([A-Za-z]+)'[.,;:!?)]*$/.exec(text);
+    if (target === 'en' && /^[,.;'[\]][A-Za-z]/.test(text) && !(held && lang.zipf('en', held[1].toLowerCase()) >= PARAMS.heldZipf)) sum -= PARAMS.rho;
     if (text.length > 1 && (text[0] === '/' || text[text.length - 1] === '/')) sum -= PARAMS.rho / 2;
     if (converted && N() !== 'ru') {
       const bad = target === 'en'
@@ -4562,6 +6552,7 @@ const smart = (() => {
         : text.match(/(?<=\p{L})[?!:;"](?=\p{L})/gu);
       if (bad) sum -= PARAMS.rho * bad.length;
       if (N() !== 'uk' && !/[\p{L}\p{M}]/u.test(text)) sum -= PARAMS.rho;
+      if (target !== 'en' && ORPHAN.test(text)) sum -= PARAMS.rho;
       const quoted = target === 'en' ? text.match(/^[("]*"([A-Za-z]+)/) : null;
       if (quoted && lang.zipf('en', quoted[1]) < PARAMS.acronymZipf) sum -= PARAMS.quoteOov;
     }
@@ -4633,18 +6624,17 @@ const smart = (() => {
     const ru = bestReading(tok, typed, 'ru');
     const en = bestReading(tok, typed, 'en');
     const convTarget = typed === 'ru' ? 'en' : 'ru';
-    const pen = PARAMS.kappa + (ru.hit || en.hit ? 0 : (N() === 'ru' ? PARAMS.bothOov : PARAMS.bothOovNative) + (typed === 'en' && translit.word(tok) ? PARAMS.translitOov : 0));
+    const pen = PARAMS.kappa + (!ru.hit && !en.hit && typed === 'en' && translit.word(tok) ? PARAMS.translitOov : 0);
     const out = { ru: ru.sum, en: en.sum };
     out[convTarget] -= pen;
-    if (typed === 'ru' && /[A-Za-z]/.test(en.text || '') && /[^\P{L}A-Za-z]/u.test(en.text || '')) out.en -= PARAMS.rho;
-
+    if (typed === 'ru' && ((/[A-Za-z]/.test(en.text || '') && /[^\P{L}A-Za-z]/u.test(en.text || '')) || (!en.hit && /(\p{L})\1\1/iu.test(tok) && !/^www\./i.test(en.text)))) out.en -= PARAMS.rho;
     return { em: out, text: { ru: ru.text, en: en.text }, variant: { ru: ru.variant || '', en: en.variant || '' }, hit: { ru: ru.hit, en: en.hit } };
   }
 
-  function letterlessFlip(tok) {
+  function letterlessFlip(tok, beside) {
     const flipped = convert(tok, 'en', 'ru');
     const parts = flipped.match(PART_RE.ru);
-    if (!parts || !parts.some(p => p.length >= 2 && lang.isWord(N(), p))) return false;
+    if (!parts || !parts.some(p => p.length >= 2 && lang.isWord(N(), p)) || (!beside && new Set(parts.join('')).size < 2)) return false;
     let flipScore = -PARAMS.kappa;
     for (const p of parts) flipScore += lang.logProb(N(), p);
     const oddFlip = flipped.match(ODD_RE);
@@ -4756,6 +6746,11 @@ const smart = (() => {
   }
 
   function mixedFix(tok) {
+    const edge = /^([«“„(*]*|")([^«“„(*].*?)([»”“)*]*|")$/su.exec(tok);
+    if (edge && (edge[1] || edge[3]) && ((edge[1] === '"') === (edge[3] === '"') || (tok.match(natAll()) || []).length * 2 > (tok.match(/\p{L}/gu) || []).length) && /[\p{L}\d.,!?;:]$/u.test(edge[2])) {
+      const inner = mixedFix(edge[2]);
+      return inner && edge[1] + inner + edge[3];
+    }
     if (N() !== 'ru' && N() !== 'uk') return mixedWide(tok);
     const ru = N() === 'ru';
     const m = tok.match(ru ? /^([A-Za-zА-Яа-яЁё]+)([.,!?;:]*)$/ : new RegExp(`^([A-Za-z${NAT()}]+)([.,!?;:]*)$`));
@@ -4770,69 +6765,627 @@ const smart = (() => {
     return (zr >= ze ? toRu : toEn) + m[2];
   }
 
-  function seenRussian(tok, en) {
-    const unit = /^[(«"]*\d+(?:[.,]\d+)?-?([А-Яа-яЁё]{1,3})[$€₽%]?[.,!?:;)»"]*$/.exec(tok);
-    if (unit && UNITS.has(unit[1].toLowerCase())) return true;
-    const word = (tok.match(/[А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)*/g) || []).join('-').toLowerCase();
-    if (!word || word.length < 2) return false;
-    const seen = w => {
-      if (lang.isWord('ru', w) || lang.validWord('ru', w)) return true;
-      const c = lang.corpus();
-      const n = c ? c.count(w.replace(/ё/g, 'е')) : 0;
-      if (w.length === 2) return n >= PARAMS.seenShort;
-      return n >= PARAMS.seenSure || (n >= PARAMS.seenLong && (!en || (en.match(PART_RE.en) || []).every(x => lang.zipf('en', x.toLowerCase()) < PARAMS.seenEnglish)));
+  const LN = Math.log(10);
+  const SHORTENED = /^[(«"]*(?:т\.(?:е|д|п|к|н|о|ч)|и\.о|н\.э|з\.ы|п\.с|б\.у|к\.[мт]\.?н|пы\.сы)\.?[,:;)»"]*$/i;
+  const EYES = /^[оО0][._]?[оО0]$|^[тТ][._][тТ]$/;
+  const POLITE = /^(?:вы|вас|вам|вами|ваш|ваша|ваше|ваши|вашего|вашей|вашему|вашим|ваших|вашу)$/;
+  const SMILEY = /^[(\[]*(?:[:;=xX8][-'^o]?[dDpPoO03sSzZ)(*|\\\/]+|[oO0][._]?[oO0]|\\[mM]\/|[xX][xX]*[dD]+)[)\]]*[.,!?]*$/;
+  const CODE = /^[(«"]*(?:[cCfF](?:#|\+\+\d*)|\([cC]\)|&[a-z]+;|\$[A-Za-z_]\w*)[)\]»".,!?:;]*$/;
+  const KEY_COST = { ',': 4, ';': 5, "'": 2, '[': 7, ']': 7, '{': 7, '}': 7, '`': 7, '<': 5, '>': 5, ':': 2, '.': 1, '~': 2, '^': 2, '&': 2, $: 1 };
+  const KEY_LEAD = { ',': 5, ';': 6, "'": 2.5, '[': 6, ']': 8, '{': 6, '}': 8, '`': 6, '<': 7, '>': 6, ':': 4, '.': 3, '~': 4, '^': 4, '&': 4, $: 2 };
+  const KEY_TAIL = { ';': 3, "'": 2, '[': 7, ']': 5, '{': 7, '}': 5, '`': 5, '<': 7, '>': 5, ':': 0.5, '~': 4 };
+  const KEY_PAIR = { '[': ']', '{': '}', '`': '`', '<': '>', "'": "'" };
+  const loud = w => w.length >= 2 && w === w.toUpperCase() && w !== w.toLowerCase();
+
+  function spelled(w) {
+    const corpus = lang.corpus();
+    let z = lang.zipf(N(), w);
+    if (!z && [...w].length > 1) {
+      if (lang.validWord(N(), w)) z = 1.5;
+      const n = corpus && (w.length < 6 || w.includes('-') || lang.letters(N(), w) > PARAMS.oddLetters * w.length) ? corpus.count(w.replace(/ё/g, 'е')) : 0;
+      if (n >= 3) z = Math.max(z, Math.log10(n) + 1);
+    }
+    return z;
+  }
+
+  function nativeOdds(text, tok, quiet, start) {
+    const W = PARAMS.weigh;
+    const words = text.match(nativeWords()) || [];
+    if (!words.length) return -20;
+    const capitals = lang.table(`caps_${N()}.txt`);
+    const one = (word, first) => {
+      const w = word.toLowerCase();
+      const size = [...w].length;
+      let z = spelled(w);
+      if (!z && /(\p{L})\1\1/u.test(w)) z = Math.max(0, spelled(w.replace(/(\p{L})\1{2,}/gu, '$1')) - 1.5, spelled(w.replace(/(\p{L})\1{2,}/gu, '$1$1')) - 1.5);
+      if (quiet && loud(word)) return capitals.has(w) ? LN * (capitals.get(w) - 9) : z ? LN * (z - W.caps - 9) : W.oovNative + lang.letters(N(), w) - 3;
+      let lp = z ? LN * (z - 9) : size === 1 ? -16 : W.oovNative + lang.letters(N(), w) - (size <= 5 ? W.unknown : W.unknown / 2);
+      if (first && quiet && !start && size === 1 && word !== w) lp -= 3;
+      if (/\p{Ll}\p{Lu}/u.test(word)) lp -= W.mixed;
+      else if (first && !start && /^\p{Lu}/u.test(word) && !(z && speller.isName(w)) && !POLITE.test(w)) lp -= W.title;
+      return lp;
     };
-    if (seen(word)) return true;
-    const pieces = word.split('-');
-    return pieces.length > 1 && pieces.every(w => w.length >= 2 && seen(w));
+    let sum = 0;
+    if (/[=_$\\/|<>(){}#+]/.test(tok.replace(/^[(]+|[)\\/]+$/g, '')) && /\p{L}[^\p{L}\p{M}\s-]+\p{L}/u.test(text) && !words.every(w => w.length > 1 && spelled(w.toLowerCase()) > 0)) sum -= 8;
+    if (/^[;:!?%]\p{L}/u.test(text)) sum -= 6;
+    if (ORPHAN.test(text)) sum -= PARAMS.rho;
+    for (const word of words) {
+      const whole = one(word, true);
+      const pieces = word.split('-').filter(Boolean);
+      sum += pieces.length > 1 ? Math.max(whole, pieces.reduce((s, p, i) => s + one(p, i === 0), -3)) : whole;
+    }
+    const odd = text.match(ODD_RE);
+    return odd ? sum - 6 * odd.length : sum;
   }
 
-  function weakEnglish(tok, en) {
-    const letters = t => (t.match(/\p{L}/gu) || []).length;
-    const words = en.match(PART_RE.en) || [];
-    if (!words.length || letters(en) < letters(tok) || /[^\x00-\x7f]/.test(en.replace(/[^\p{L}]/gu, ''))) return true;
-    return /(\p{L})\1\1/iu.test(tok) && words.every(w => lang.zipf('en', w.toLowerCase()) === 0);
+  const latinWords = tok => tok.match(digitLetters() ? /[A-Za-z\d]*[A-Za-z][A-Za-z\d]*/g : PART_RE.en) || [];
+  const latinZipf = w => Math.max(lang.table('latin_en.txt').get(w) || 0, w.length === 1 ? 3 : lang.seldom('en', w.toLowerCase()) ? 0 : lang.zipf('en', w) - PARAMS.weigh.shift);
+
+  function latinOdds(tok, quiet, start, rest) {
+    const W = PARAMS.weigh;
+    let sum = 0;
+    for (const word of latinWords(tok)) {
+      const w = word.length > 1 ? word.toLowerCase() : word;
+      const z = latinZipf(w);
+      if (z > 0) sum += LN * (z - 9);
+      else if (/\d/.test(w)) sum -= 8 + 3 * w.length;
+      else sum += w.length <= 3 ? -17 - w.length : Math.max(W.oovLatin + lang.letters('en', w), quiet && loud(word) ? -11 - 3 * w.length : -99);
+      if (!pair.cased()) sum -= 4 * (word.match(/[a-z][A-Z]/g) || []).length;
+      else if (start && /^[A-Z][a-z]{1,2}$/.test(word)) sum -= 2;
+    }
+    const lead = /^[^A-Za-z0-9]*/.exec(tok)[0];
+    const tail = /[^A-Za-z0-9]*$/.exec(tok)[0];
+    const core = tok.slice(lead.length, tok.length - tail.length).replace(/[A-Za-z]'[A-Za-z]/g, '');
+    for (const ch of lead) if (KEY_COST[ch] && !(KEY_PAIR[ch] && rest.includes(KEY_PAIR[ch]))) sum -= KEY_COST[ch];
+    for (const ch of core) if (/[,;'\[\]{}`<>:]/.test(ch)) sum -= ch === ':' ? 1.5 : 3;
+    for (const ch of tail) {
+      const open = Object.keys(KEY_PAIR).find(k => KEY_PAIR[k] === ch);
+      if (/[;'\[\]{}`<>]/.test(ch) && !(open && tok.slice(0, tok.length - tail.length).includes(open))) sum -= ch === ';' ? 1.5 : KEY_COST[ch];
+    }
+    return sum - (/\^[()DР]+$/.test(tail) ? 6 : /[&^$]$/.test(tail) ? 4 : /^\/+$/.test(tail) ? 3 : 0);
   }
 
-  function russianToken(tok, en) {
-    if (weakEnglish(tok, en)) return true;
-    const letters = tok.replace(/[^А-Яа-яЁё]/g, '');
-    const words = (en.match(PART_RE.en) || []).map(w => w.toLowerCase());
-    const caps = letters.length >= 2 && letters === letters.toUpperCase();
-    if (caps && words.some(w => ACRONYMS.has(w))) return false;
-    return seenRussian(tok, en) || (caps && words.every(w => lang.zipf('en', w) === 0));
+  function digitOdds(tok, text) {
+    const W = PARAMS.weigh;
+    const seen = lang.table('latin_en.txt');
+    const latinWord = (tok.match(/[A-Za-z]+/) || [''])[0].toLowerCase();
+    const m = /^[(«"]*\d+(?:[.,-]\d+)?(-?)([А-Яа-яЁё]+)[.,!?:;…)»"]*$/.exec(/^\d+[A-Za-z],$/.test(tok) ? text.replace(/б$/, ',') : text);
+    if (m) {
+      const w = m[2].toLowerCase();
+      const known = UNITS.has(w) || lang.zipf('ru', w) >= Math.max(3, (seen.get(latinWord) || 0) + 1);
+      if (m[1] || w.length >= 2) return known && (w.length > 2 || UNITS.has(w) || m[1]) ? W.unit + 2 : -W.digits;
+      if ((w === 'р' && /h/.test(tok)) || (w === 'к' && /r/.test(tok))) return W.unit + 2;
+      return w === 'й' || (w === 'я' && !/^(?:7|00|350|370)z/i.test(tok)) || (w === 'е' && /0t/i.test(tok)) ? W.unit : -W.digits;
+    }
+    const n = /^[(«"]*([А-Яа-яЁё]{3,})-?\d{1,3}[.,!?:;…)»"]*$/.exec(text);
+    return n && lang.zipf('ru', n[1].toLowerCase()) >= 3.5 && !seen.has(latinWord) && !lang.zipf('en', latinWord) ? W.unit : -W.digits;
   }
 
-  function keepRussianRuns(items, states, decision, parts) {
-    const kept = k => {
-      const it = items[k];
-      if (!it || states[k] !== it.typed || (decision[it.i] && decision[it.i].target !== it.typed)) return false;
-      return it.typed === 'ru' || /\d/.test(parts[it.i]);
-    };
+  function together(a, b) {
+    const corpus = lang.corpus();
+    if (!corpus || !a || !b || [a, b].some(w => w.length === 1 && !/[абвжикосуяАБВЖИКОСУЯ]/.test(w))) return 0;
+    const [x, y] = [a, b].map(w => w.toLowerCase().replace(/ё/g, 'е'));
+    const want = corpus.count(x) * corpus.count(y) / corpus.total;
+    if (!want) return 0;
+    const got = corpus.count(`${x} ${y}`);
+    if (got) return Math.max(-2, Math.min(4, Math.log(got / want)));
+    return want > 30 ? -2 : want > 3 ? -1 : want > 0.5 ? -0.5 : 0;
+  }
+
+  function sober(items, decision, parts) {
+    const flips = k => k >= 0 && k < items.length && items[k].typed === 'ru' && decision[items[k].i].target === 'en';
     for (let a = 0; a < items.length; a++) {
-      if (items[a].typed !== 'ru' || states[a] !== 'en') continue;
+      if (!flips(a)) continue;
       let b = a;
-      while (b + 1 < items.length && items[b + 1].typed === 'ru' && states[b + 1] === 'en') b++;
-      const russian = k => kept(k) && items[k].typed === 'ru';
-      const bounded = (russian(a - 1) || russian(b + 1)) && (a === 0 || kept(a - 1)) && (b + 1 >= items.length || kept(b + 1));
-      const run = items.slice(a, b + 1);
-      if (run.length > 3 || items.filter((it, k) => russian(k)).length < run.length) {
-        a = b;
-        continue;
-      }
-      if (bounded && run.every(it => russianToken(parts[it.i], (it.text && it.text.en) || ''))) {
-        for (const it of run) decision[it.i] = { typed: 'ru', target: 'ru', text: null };
-      }
+      while (flips(b + 1)) b++;
+      const text = items.slice(a, b + 1).map(it => decision[it.i].text || convert(parts[it.i], 'ru', 'en')).join(' ');
+      const words = latinWords(text).filter(w => w.length > 1).map(w => w.toLowerCase());
+      const heard = words.filter(w => latinZipf(w) > 0 || lang.zipf('en', w) >= PARAMS.soberZipf).length;
+      const torn = b === a && (text.match(/"/g) || []).length % 2 === 1 && !/"/.test(parts[items[a].i]);
+      const beside = items.some((it, k) => (k < a || k > b) && it.typed === 'ru' && decision[it.i].target === 'ru');
+      if (words.length > 0 && b - a < PARAMS.soberRun && ((heard === 0 && beside) || torn)) for (let k = a; k <= b; k++) decision[items[k].i] = { typed: 'ru', target: 'ru', text: null };
       a = b;
     }
+  }
+
+  function weighLatin(items, decision, parts) {
+    const W = PARAMS.weigh;
+    const foreign = pair.script(N()) !== 'Cyrillic';
+    const dash = !/\p{L}/u.test(convert('-', 'en', 'ru'));
+    const at = k => decision[items[k].i].target;
+    const native = k => k >= 0 && k < items.length && items[k].typed === 'ru' && at(k) === 'ru';
+    const near = (k, j) => k >= 0 && j < items.length && items[j].i === items[k].i + 2;
+    const reading = k => (items[k].typed === 'ru' ? parts[items[k].i] : (items[k].text && items[k].text.ru) || convert(parts[items[k].i], 'en', 'ru'));
+    const last = k => (/([\p{L}\p{M}]+)[»")]*$/u.exec(reading(k)) || ['', ''])[1];
+    const first = k => (/^[«"(]*([\p{L}\p{M}]+)/u.exec(reading(k)) || ['', ''])[1];
+    const kept = items.filter((it, k) => at(k) === it.typed);
+    const spoken = kept.some(it => latinWords(parts[it.i]).some(w => w.length > 1 && lang.zipf('en', w.toLowerCase()) >= PARAMS.heldZipf));
+    if (spoken && items.every((it, k) => it.typed === 'en' && (at(k) === 'en' || /^[^A-Za-z]*[A-Za-z][^A-Za-z]*$/.test(parts[it.i])))) {
+      for (const it of items) if (decision[it.i].target === 'ru') decision[it.i] = { typed: 'en', target: 'en', text: null };
+      return;
+    }
+    for (let a = 0; a < items.length; a++) {
+      if (items[a].typed !== 'en') continue;
+      let b = a;
+      while (b + 1 < items.length && items[b + 1].typed === 'en') b++;
+      const from = a;
+      a = b;
+      const alone = !native(from - 1) && !native(b + 1);
+      if ((alone && b - from > 2) || !items.slice(from, b + 1).some((it, x) => at(from + x) === 'ru')) continue;
+      const quiet = !alone && ![[from - 1, from - 2], [b + 1, b + 2]].some(side => {
+        const words = side.filter(native).map(k => parts[items[k].i].replace(/[^\p{L}]/gu, '')).filter(w => w.length >= 3);
+        return words.length > 0 && words.every(loud);
+      });
+      const tech = items.some((it, k) => (k < from || k > b) && it.typed === 'en' && at(k) === 'en') ? W.tech : 0;
+      const gain = [];
+      for (let k = from; k <= b; k++) {
+        const i = items[k].i;
+        const tok = parts[i];
+        const text = reading(k);
+        let j = i - 1;
+        while (j >= 0 && !/\S/.test(parts[j])) j--;
+        const before = j < 0 ? '' : k > from && items[k - 1].i === j ? reading(k - 1) : parts[j];
+        const start = j < 0 || /[.!?…:;]["»)]*$|^[-–—*•]$|[:;][()]+$/.test(before) || MENTION.test(before) || /\n/.test(parts[i - 1] || '');
+        let g;
+        if (CODE.test(tok) || SMILEY.test(tok)) g = -20;
+        else if ((foreign || alone) && !latinWords(tok).every(w => (w.length > 1 ? latinZipf(w.toLowerCase()) > 0 : !alone) || (!alone && loud(w) && w.length < 6 && !pair.cased()))) g = 40;
+        else {
+          g = nativeOdds(text, tok, quiet, start) - latinOdds(tok, quiet, start, tok.slice(1) + parts.slice(i + 1, i + 12).join('')) - tech;
+          if (dash && (/^-[a-z]{1,3}$/.test(tok) || (/^-[A-Za-z]{1,3}$/.test(tok) && !start))) g -= 6;
+          if (/^[A-Za-z]{2,}:$/.test(tok) && /^\d/.test(parts[i + 2] || '') && lang.zipf('en', tok.slice(0, -1).toLowerCase()) >= PARAMS.heldZipf) g -= W.digits;
+        }
+        gain.push([g, alone && k === from ? 0 : j < 0 ? W.first : W.prior]);
+      }
+      const size = gain.length;
+      const flip = [];
+      const keep = [];
+      gain.forEach(([g, enter], x) => {
+        const k = from + x;
+        const link = near(k - 1, k) && (x > 0 || native(k - 1)) ? together(last(k - 1), first(k)) : 0;
+        const close = x === size - 1 && native(k + 1) && near(k, k + 1) ? together(last(k), first(k + 1)) : 0;
+        const on = x ? flip[x - 1][0] + g + link : -Infinity;
+        const fresh = (x ? keep[x - 1][0] - enter + g : g - enter) + (x ? 0 : link);
+        flip.push([Math.max(on, fresh) + close, on >= fresh]);
+        const leave = x ? flip[x - 1][0] - W.split : -Infinity;
+        keep.push(x ? [Math.max(keep[x - 1][0], leave), leave > keep[x - 1][0]] : [0, false]);
+      });
+      let turned = flip[size - 1][0] > keep[size - 1][0];
+      for (let x = size - 1; x >= 0; x--) {
+        const it = items[from + x];
+        const cur = decision[it.i];
+        const text = reading(from + x);
+        if (!turned && cur.target === 'ru') decision[it.i] = { typed: 'en', target: 'en', text: null };
+        else if (turned && !alone && cur.target === 'en' && /^[«"(]*[\p{L}\p{M}]+(?:-[\p{L}\p{M}]+)*[.,!?:;…)»"]*$/u.test(text) && spelled((text.match(nativeWords()) || [''])[0].toLowerCase()) >= 2.5) decision[it.i] = { typed: 'en', target: 'ru', text, variant: it.variant ? it.variant.ru : undefined };
+        turned = (turned ? flip : keep)[x][1];
+      }
+    }
+  }
+
+  const judge = (() => {
+    const J = PARAMS.judge;
+    const W = PARAMS.weigh;
+    const OWN = 0;
+    const ALONE = 1;
+    const FIRST = 2;
+    const NEXT = 3;
+    const FUNCTION = new Set('of the to and is in at for with from by an be as or if on that this was were are its his her their our your my he she we they it us me him them'.split(' '));
+    const REPLIES = new Set('щас счас сейчас yw jk jw afk gj hbu hbd kk tyt nbd wfh brb bbl ttyl ik idk idc ikr imo imho fyi tbh smh nvm nm wb wth stfu gn gm pls plz ya yup yea hru wyd wbu lmk btw asap rip irl ily xoxo hmu ffs fml ngl iirc afaik sup yo hey hiya yay nah meh bruh bro dude gz gratz congrats wp ggwp ez glhf sry cya obv prob def lmao lmfao rofl np ty tyvm да нет не что ок окей оке ладно ага угу хз я круто пон понял понятно почему зачем пока ура привет приветик прив пр ку хай спасибо спс пасиба конечно согл согласен здравствуйте дарова здарова даров давай где когда куда кто кого чего чо чё че шо ой ох эх ах ух ого вау неа норм нормально хорошо жиза бывает жаль жалко зря прикольно ну мда фу уф хм лол кайф капец блин блять бля пиздец жесть точно возможно очень наверное уже пожалуйста помогите молодец удачи мяу ес йес тоже мне как какой это вот класс отлично ясно просто никак никогда нельзя можно есть надо готово стоп yes no ok okay hi hey hello bye thanks thank thx please sorry what why who where when how wow yeah yep nope nah cool nice good great sure stop help test lol omg wtf fuck shit damn oh ah ha haha hmm huh hm oops ouch really never maybe done wait go me you fine right true false agree welcome congrats love boring gg gl'.split(' '));
+    const ORDINAL = /^(?:й|я|е|ю|м|х|го|му|ом|ем|ой|ей|ый|ий|ая|яя|ое|ее|ые|ие|ых|их|ым|им|ую|юю|ти|ми|ого|ому|тых|тые)$/;
+    const SMILE = /^[:;=]['’-]?[ЗзРрДдОоСсХхЪъЮюЛл)(|\/]+$/;
+    const FILE = 'com|org|net|ru|io|dev|me|info|edu|gov|uk|js|ts|py|txt|md|html?|php|exe|json|xml|css|c|h|cpp|sh|bat|dll|so|jar|apk|iso|docx?|pdf|zip|rar|png|jpe?g|gif|mp[34]|avi|mkv|env|gitignore|htaccess|bashrc';
+    const DOMAIN = new RegExp(`[A-Za-z]{2,}\\.(?:${FILE})\\b`, 'i');
+    const SUFFIX = new RegExp(`^\\.(?:${FILE})\\b`, 'i');
+    const KEY_LEAD = { ',': 5, ';': 6, "'": 2.5, '[': 6, ']': 8, '{': 6, '}': 8, '`': 6, '<': 7, '>': 6, ':': 4, '.': 3, '~': 4, '^': 4, '&': 4, $: 2 };
+    const KEY_CORE = { ',': 3.5, ';': 3.5, '[': 3.5, ']': 3.5, '{': 3.5, '}': 3.5, ':': 1.5, '`': 6, "'": 5, '<': 5, '>': 4, '~': 4 };
+    const KEY_TAIL = { ';': 3, "'": 2, '[': 7, ']': 5, '{': 7, '}': 5, '`': 5, '<': 7, '>': 5, ':': 0.5, '~': 4 };
+    const OPENS = Object.fromEntries(Object.entries(KEY_PAIR).map(([a, b]) => [b, a]));
+
+    const bare = t => t.toLowerCase().replace(/[^\p{L}]/gu, '');
+    const lower = w => (w.length > 1 ? w.toLowerCase() : w);
+    const letters = t => t.replace(/[^А-Яа-яЁё]/g, '');
+    const squeeze = w => w.replace(/(.)\1{2,}/giu, '$1$1').replace(/(..)\1{2,}/giu, '$1$1').replace(/(...)\1{2,}/giu, '$1$1');
+    const stretched = (w, freq) => (/(\p{L})\1\1/iu.test(w) ? Math.max(0, ...['$1', '$1$1'].map(r => freq(w.replace(/(\p{L})\1{2,}/giu, r)) - 1.5)) : 0);
+    const isReply = t => !/^[~[\]{};:'`,.<>].*[A-Za-z]/.test(t) && (REPLIES.has(bare(t)) || REPLIES.has(bare(t).replace(/(.)\1+$/u, '$1')));
+    const typedZ = w => lang.table('seen_ru.txt').get(w) || 0;
+    const ownZ = w => Math.max(spelled(w), typedZ(w.replace(/ё/g, 'е')));
+    const joined = t => (/^[^A-Za-z]*([A-Za-z]+(?:-[A-Za-z]+)+)[^A-Za-z]*$/.exec(t) || ['', ''])[1].toLowerCase();
+    const shape = (w, caps) => J.anyLat + (!caps ? 0 : w.length > 1 && w.length < 6 ? 4 : 0.5) - J.eachLat * w.length - 2 * Math.max(0, w.length - 5);
+
+    function aloneZ(w) {
+      const z = lang.table('iso_en.txt').get(w);
+      if (z !== undefined) return z;
+      if (w.length < 2) return 3;
+      return w.includes('-') ? 0 : Math.max(0, 0.6 * lang.zipf('en', w) - 1.2);
+    }
+
+    const phraseZ = w => Math.max(w.length > 1 ? lang.zipf('en', w) : 'aIi'.includes(w) ? 6 : 4, lang.table('after_en.txt').get(w) || 0);
+
+    let capitalMemo = null;
+
+    function capitalOdds(ch) {
+      if (!capitalMemo) {
+        capitalMemo = new Map();
+        let all = 0;
+        for (const w of lang.table('caps_ru.txt').keys()) for (const c of w) {
+          capitalMemo.set(c, (capitalMemo.get(c) || 0) + 1);
+          all++;
+        }
+        for (const [c, n] of capitalMemo) capitalMemo.set(c, Math.log(n / all));
+      }
+      return capitalMemo.get(ch) || -9;
+    }
+
+    function ownWord(word, first, quiet, start, typed) {
+      const w = word.toLowerCase();
+      const raised = word !== w;
+      if (w.length === 1) {
+        const z = (raised && quiet && !start && typedZ(`${word}-`)) || Math.max(typedZ(word), lang.zipf('ru', w) - (raised ? 1.5 : 0)) || 2.5;
+        return LN * (z - 9);
+      }
+      const z = ownZ(w) || stretched(w, ownZ);
+      if (quiet && loud(word)) {
+        const capitals = lang.table('caps_ru.txt').get(w);
+        const initials = w.length < 6 ? J.initials + [...w].reduce((sum, ch) => sum + capitalOdds(ch), 0) : -99;
+        return Math.max(capitals ? LN * (capitals - 9) : -99, z ? LN * (z - (quiet === 2 ? J.capsLone : W.caps) - 9) : Math.max(initials, W.oovNative + lang.letters('ru', w) - 3));
+      }
+      const lp = z ? LN * (z - 9) : W.oovNative + lang.letters('ru', squeeze(w));
+      if (/\p{Ll}\p{Lu}/u.test(word)) return lp - (typed ? 2 : W.mixed);
+      if (!first || start || !/^\p{Lu}/u.test(word) || (z && speller.isName(w)) || POLITE.test(w)) return lp;
+      return lp - (typed ? 1.5 : W.title);
+    }
+
+    function ownText(text, tok, quiet, start) {
+      const typed = text === tok;
+      if (SHORTENED.test(text)) return -10;
+      if (EYES.test(text.replace(/[^А-Яа-яЁё0._]/g, ''))) return -12;
+      if (typed && SMILE.test(text)) return -8;
+      const words = text.match(nativeWords()) || [];
+      if (!words.length) return -20;
+      let sum = 0;
+      if (!typed) {
+        if (/[=_$\\/|<>(){}#+]/.test(tok.replace(/^[(]+|[)\\/]+$/g, '')) && /\p{L}[^\p{L}\p{M}\s-]+\p{L}/u.test(text) && !words.every(w => w.length > 1 && spelled(w.toLowerCase()) > 0)) sum -= 8;
+        if (/^[;:!?%]\p{L}/u.test(text)) sum -= 6;
+        sum -= 6 * (text.match(ODD_RE) || []).length + 4 * (words.length - 1);
+      }
+      for (const word of words) {
+        const whole = ownWord(word, true, quiet, start, typed);
+        const pieces = word.split('-').filter(Boolean);
+        sum += pieces.length > 1 ? Math.max(whole, pieces.reduce((s, p, i) => s + ownWord(p, i === 0, quiet, start, typed), -3)) : whole;
+      }
+      return sum;
+    }
+
+    function lostKeys(typed, text) {
+      const a = [...typed];
+      const b = [...text];
+      const end = text.replace(/[^A-Za-z\d]+$/, '').length;
+      const begin = /^[^A-Za-z\d]*/.exec(text)[0].length;
+      const native = i => /[А-Яа-яЁё]/.test(a[i] || '');
+      const once = make => {
+        let value;
+        return () => (value === undefined ? (value = make()) : value);
+      };
+      const alone = once(() => b.filter(x => x === '"').length === 1 && loud(letters(typed)));
+      const domain = once(() => DOMAIN.test(text));
+      const clipped = once(() => {
+        const word = (text.match(PART_RE.en) || []).find(w => w.includes("'"));
+        return Boolean(word) && lang.zipf('en', word) > 0;
+      });
+      let cost = 0;
+      b.forEach((ch, i) => {
+        if (a[i] === ch || /[A-Za-z\d]/.test(ch)) return;
+        const tail = i >= end;
+        const head = i < begin;
+        if (!native(i)) cost += /[\/&^@$|#]/.test(ch) ? 6 : 2;
+        else if (ch === '"') cost += alone() ? 8 : tail ? 1.5 : head ? 3 : 8;
+        else if (ch === '.' && tail && b[i - 1] === '.') return;
+        else if (ch === "'") cost += tail || head ? 4 : clipped() ? 0 : 11;
+        else if ((ch === ',' || ch === '.') && tail) cost += 1.5;
+        else if (ch === '.' && !head && domain()) cost += 2;
+        else cost += (ch === ';' || ch === ':') && tail ? 3 : 11;
+      });
+      const gone = b.filter((ch, i) => i >= end && native(i) && !(ch === '.' && b[i - 1] === '.')).length;
+      return cost + (gone > 2 ? 8 : 0);
+    }
+
+    function turnedText(typed, text, freq, oov) {
+      if (/^[("]*(?:[A-Za-z]\.){2,}[A-Za-z]?[)",;:!?]*$/.test(text)) return -15;
+      if (/^\.{2,}$/.test(text) && freq === phraseZ) return -6;
+      const words = text.match(PART_RE.en) || [];
+      if (!words.length) return -40;
+      let sum = -lostKeys(typed, text);
+      const known = joined(text) ? freq(joined(text)) : 0;
+      if (known) return sum + LN * (known - 9);
+      const camel = words.length === 1 && /[a-z][A-Z]/.test(words[0]) ? words[0].match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) : null;
+      if (camel && camel.some(w => w.length > 2) && camel.every(w => w.length < 3 || lang.zipf('en', w.toLowerCase()) >= 3)) return sum - J.camel - 3 * camel.length;
+      for (const word of words) {
+        const w = lower(word);
+        const y = squeeze(w);
+        const z = freq(w) || stretched(w, freq);
+        if (!freq(w) && /(.)\1{3}/.test(w)) sum -= 5;
+        sum += z > 0 ? LN * (z - 9) : y.length < 4 ? oov - 10 - 3 * y.length : oov + lang.letters('en', y);
+      }
+      return /[^\p{L}\d'-]/u.test(typed.replace(/[^\p{L}]+$/u, '')) ? sum - 4 : sum;
+    }
+
+    function latinText(tok, closed, freq, oov) {
+      let sum = 0;
+      const words = tok.match(PART_RE.en) || [];
+      const known = joined(tok) ? freq(joined(tok)) : 0;
+      if (known) sum += LN * (known - 9);
+      else for (const word of words) {
+        const w = lower(word);
+        const y = squeeze(w);
+        const z = freq(w) || stretched(w, freq);
+        sum += Math.max(z > 0 ? LN * (z - 9) : oov + lang.letters('en', y), shape(y, loud(word)));
+        if (/^[A-Z][a-z]{1,2}$/.test(word)) sum -= 2;
+        if (word.includes("'") && !lang.zipf('en', w)) sum -= 5;
+      }
+      const lead = /^[^A-Za-z0-9]*/.exec(tok)[0];
+      const tail = /[^A-Za-z0-9]*$/.exec(tok)[0];
+      const body = tok.slice(0, tok.length - tail.length);
+      const once = part => (/^[f[{]+$/i.test(tok) ? part : part.replace(/(.)\1+/g, '$1'));
+      for (const ch of once(lead)) if (KEY_LEAD[ch] && !(KEY_PAIR[ch] && closed)) sum -= ch === '.' && SUFFIX.test(tok) ? 0.5 : KEY_LEAD[ch];
+      for (const ch of once(body.slice(lead.length).replace(/[A-Za-z]'[A-Za-z]/g, ''))) sum -= KEY_CORE[ch] || 0;
+      [...once(tail)].forEach((ch, i, all) => {
+        if (KEY_TAIL[ch] && !(OPENS[ch] && (body + all.slice(0, i).join('')).includes(OPENS[ch]))) sum -= KEY_TAIL[ch];
+      });
+      if (/[,.]/.test(tail) && /[;'\[\]`]/.test(tail) && !/^['\]]?[;,.]+$/.test(tail)) sum -= 8;
+      return sum - (/\^[()DР]+$/.test(tail) ? 6 : /[&^$]$/.test(tail) ? 4 : /^\/+$/.test(tail) ? 3 : 0);
+    }
+
+    function ownDigits(tok, one, full) {
+      const item = /^[(«"]*\d+[).:]+([А-Яа-яЁё]{2,}[.,!?:;…)»"]*)$/.exec(tok);
+      if (item) return [ownText(item[1], item[1], 1, true), -40, -40];
+      if (/^[(«"]*№?\d+(?:[/-]\d+)*-[А-ЯЁ]{1,4}[).,;:!?»"]*$/.test(tok) && (tok.includes('№') || /-[А-ЯЁ][^А-ЯЁ]*$/.test(tok))) return [0, -40, -40];
+      const code = (one.match(/[A-Za-z\d-]+/) || [''])[0].toLowerCase();
+      const z = aloneZ(code) || Math.max(0, aloneZ(code.replace(/[^a-z]/g, '')) - 2);
+      const w = letters(tok).toLowerCase();
+      const plain = /^[($€£#+±~-]*\d[\d.,:\/-]*(?:st|nd|rd|th|s|am|pm|k|m|v|p|[kmgt]b|[kmg]?hz|kg|km|cm|mm|px|pt|fps|min|sec)?[).,;:!?%"]*$/i.test(full);
+      const word = /^[(]*\d+-([A-Za-z]{3,})(?:-[A-Za-z]+)*[).,;:!?"]*$/.exec(full);
+      const phrase = plain ? -7 : word && lang.zipf('en', word[1].toLowerCase()) > 3 ? -12 : z ? LN * (z - 9) - lostKeys(tok, full) : -30;
+      const unit = /^[(«"]*\d+(?:[.,]\d+)?[-–]?[а-яё]{1,4}[).,;:!?»"]*$/i.test(tok) && !/^\d+[бюжэхъ]$/i.test(tok.replace(/[).,;:!?»"]+$/, ''));
+      const seen = typedZ((tok.match(/[А-Яа-яЁё\d]+/) || [''])[0].toLowerCase());
+      const base = seen || (UNITS.has(w) ? 5 : w.length > 2 ? Math.max(2, spelled(w) - 1) : unit ? 3 : plain ? -2 : 2);
+      return [LN * (base - 9), z ? LN * (z - 9) - lostKeys(tok, one) : -30, phrase];
+    }
+
+    function latinDigits(tok, text) {
+      const m = /^[(«"]*\d+(?:[.,]\d+)?(-?)([A-Za-z]{2,})[.,!?:;…)»"]*$/.exec(tok);
+      const own = m && /^[(«"]*\d+(?:[.,]\d+)?-?([а-яё]+)[.,!?:;…)»"]*$/i.exec(text);
+      if (own) {
+        const w = own[1].toLowerCase();
+        if (m[1] && ORDINAL.test(w)) return [W.unit + 2, 0, 0];
+        const code = aloneZ((tok.match(/[A-Za-z\d-]+/) || [''])[0].toLowerCase());
+        const known = Math.max(code ? LN * (code - 9) : -99, LN * (aloneZ(m[2].toLowerCase()) - 9) - 2, shape(m[2], false));
+        const z = spelled(w);
+        return [UNITS.has(w) ? -8 : z && w.length > 2 ? LN * (z - 9) - 4 : -30, known, known];
+      }
+      return [/^\d-[A-Z][.,!?:;)]*$/.test(tok) ? -W.digits : digitOdds(tok, text), 0, 0];
+    }
+
+    function readOwn(tok) {
+      const m = /^([^\p{L}\d]*)(.*?)([.,!?:;…)»"]*)$/u.exec(tok);
+      const dots = /\.*$/.exec(tok)[0];
+      const one = m[1] + convert(m[2], 'ru', 'en') + m[3];
+      const words = one.match(PART_RE.en) || [];
+      return { own: tok, one, full: convert(tok.slice(0, tok.length - dots.length), 'ru', 'en') + dots, many: words.length > 1, strange: !words.some(w => aloneZ(lower(w)) > 0) };
+    }
+
+    function readLatin(tok) {
+      let own = convert(tok, 'en', 'ru');
+      let top = /[A-Za-z].*[,.;']$/.test(tok) ? ownText(own, tok, 1, true) : 0;
+      for (const m of top ? [/^(.+)([,.;'])$/.exec(tok), /^(.+?)(\.{2,})$/.exec(tok)] : []) {
+        if (!m) continue;
+        const cut = convert(m[1], 'en', 'ru') + m[2];
+        const value = ownText(cut, m[1], 1, true) - J.point - (/[;']/.test(m[2]) ? 4 : 0);
+        if (value <= top) continue;
+        top = value;
+        own = cut;
+      }
+      const code = CODE.test(tok) || SMILEY.test(tok) || /^p[.\/]?s[.\/]?$/i.test(tok);
+      let less = 0;
+      if (/^[-\/][A-Za-z]{1,3}['",;)]*$|^\(?[A-Za-z-]*-\)$|^\(?[a-z]*--/.test(tok)) less += J.flag;
+      if (/^[a-z]{1,3}-[a-z][.,;:!?)]*$/i.test(tok) || tok[0] === '+') less += J.code;
+      const odd = /[A-Za-z][~@#&]|[~@#]$/.test(tok) && !/^[\w.+-]+@/.test(tok) ? 4 : 0;
+      return { own, one: tok, full: tok, many: (tok.match(PART_RE.en) || []).length > 1, strange: !(own.match(nativeWords()) || []).some(w => spelled(w.toLowerCase()) > 0), code, less, odd, letter: /^[«"(]*[A-Za-z][.,!?:;)»"\/]*$/.test(tok), opens: /^[^A-Za-z0-9]*[\[{`<']/.test(tok) };
+    }
+
+    const tokens = new Map();
+
+    function read(tok, typed) {
+      let t = tokens.get(tok);
+      if (t) return t;
+      t = typed === 'ru' ? readOwn(tok) : readLatin(tok);
+      const w = tok.replace(/[^\p{L}]/gu, '');
+      t.loud = w.length < 3 ? 0 : loud(w) ? 1 : -1;
+      t.digits = /\d/.test(tok);
+      t.head = (/^[«"(]*([А-Яа-яЁё]+)/.exec(t.own) || ['', ''])[1];
+      t.tail = (/([А-Яа-яЁё]+)[»")]*$/.exec(t.own) || ['', ''])[1];
+      t.unit = t.own.replace(/[.,!?:;…)»"]+$/, '').toLowerCase();
+      t.odds = {};
+      if (tokens.size > 50000) tokens.clear();
+      tokens.set(tok, t);
+      return t;
+    }
+
+    function odds(tok, typed, quiet, start, single, closed) {
+      const t = read(tok, typed);
+      const key = quiet * 8 + (start ? 4 : 0) + (single ? 2 : 0) + (closed ? 1 : 0);
+      if (t.odds[key]) return t.odds[key];
+      const reply = text => (single && isReply(text) ? J.reply : 0);
+      const size = squeeze(letters(t.own)).length;
+      const own = ownText(t.own, tok, quiet, start);
+      let result;
+      if (t.digits) result = typed === 'ru' ? ownDigits(tok, t.one, t.full) : latinDigits(tok, t.own);
+      else if (typed === 'ru') {
+        const less = size === 1 && !/[ФфШш]/.test(tok) ? J.letter : 0;
+        const phrase = turnedText(tok, t.full, phraseZ, J.oovEn) - less;
+        const alone = turnedText(tok, single ? t.full : t.one, aloneZ, J.oovIso) - less;
+        result = [Math.max(own, J.anyNat - J.eachNat * size - 1.5 * Math.max(0, size - 5)) + reply(tok), t.many ? Math.max(alone, phrase - J.phrase) : alone, phrase - (single && FUNCTION.has(bare(t.full)) ? J.bare : 0) + reply(t.full)];
+      } else {
+        const known = f => w => { const z = f(w); return z < 3 && w.length > 2 && translit.word(w) ? 3 : z; };
+        const less = t.odd + (single && /[A-Za-z]\/$/.test(tok) ? J.slash : 0);
+        const phrase = Math.max(J.floor, latinText(tok, closed, known(phraseZ), J.oovEn)) - less;
+        const alone = Math.max(J.floor, latinText(tok, closed, known(aloneZ), W.oovLatin)) - less;
+        result = [Math.max(own, J.anyNat - J.eachNat * size - 4) + reply(t.own), t.many ? Math.max(alone, phrase - J.phrase) : alone, phrase + reply(tok)];
+      }
+      t.odds[key] = result;
+      return result;
+    }
+
+    const STOP = /[.!?…:;]["»)]*$/;
+    const BREAK = /[.!?…:;,)»"]$/;
+    const SIGN = /^(?:[=+*\/<>^|&%~]+|[-=~]+>|<[-=~]+)=?$/;
+
+    function weigh(items, parts, typed, info) {
+      const n = items.length;
+      const single = n === 1;
+      const all = typed.join('').replace(/[^\p{L}]/gu, '');
+      const shouting = all.length > 3 && all.replace(/[^\p{Lu}]/gu, '').length > all.length * 0.5;
+      const shy = new Array(n).fill(false);
+      for (let a = 0; a < n; a++) {
+        if (items[a].typed !== 'en') continue;
+        let b = a;
+        while (b + 1 < n && items[b + 1].typed === 'en') b++;
+        if (b - a + 1 < n && info.slice(a, b + 1).every(t => t.letter)) shy.fill(true, a, b + 1);
+        a = b;
+      }
+      const formula = items.some((it, k) => it.typed === 'en' && !shy[k]) || shy.filter(Boolean).length > 1 || /[=*^+<>|{}]/.test(parts.join(''));
+      const loudSide = (...side) => { const seen = side.filter(x => x >= 0 && x < n && info[x].loud).map(x => info[x].loud); return seen.length > 0 && seen.every(x => x > 0); };
+      const cap = k => k >= 0 && k < n && /^[A-Z]$/.test(typed[k]);
+      const list = [];
+      const strange = [];
+      for (let k = 0; k < n; k++) {
+        const t = info[k];
+        const tok = typed[k];
+        if (k > 0 && tok === typed[k - 1]) {
+          const last = list[k - 1];
+          list.push(Math.abs(Math.max(last[1], items[k].typed === 'en' ? -Infinity : last[2]) - last[0]) < 8 ? [-10, -10, -10] : last);
+          strange.push(strange[k - 1]);
+          continue;
+        }
+        const i = items[k].i;
+        const quiet = shouting || loudSide(k - 1, k - 2) || loudSide(k + 1, k + 2) ? 0 : single ? 2 : 1;
+        let j = i - 1;
+        while (j >= 0 && !/\S/.test(parts[j])) j--;
+        const before = j < 0 ? '' : parts[j];
+        const fresh = j < 0 || STOP.test(before) || MENTION.test(before) || (k > 0 && items[k - 1].i === j && STOP.test(info[k - 1].own)) || parts[i - 1].includes('\n');
+        const start = fresh || /^[-–—*•]$/.test(before);
+        const counted = /^\d/.test(parts[i + 2] || '');
+        const short = counted && /^(?:ст|стр|рис|гл|п|см|пп|кв|табл|ч|т|д)\.$/i.test(t.own);
+        strange.push(t.strange && !t.digits && !t.code);
+        if (t.code && !short) {
+          list.push([-60, -5, -5]);
+          continue;
+        }
+        const closed = t.opens ? (tok.slice(1) + parts.slice(i + 1, i + 12).join('')).includes(KEY_PAIR[/[\[{`<']/.exec(tok)[0]]) : false;
+        const [own, alone, phrase] = odds(tok, items[k].typed, quiet, start, single, closed);
+        let g = own;
+        if (!t.digits) {
+          if (/^\(?[\d.,-]*\d$/.test(parts[i - 2] || '')) {
+            if (/^(?:[acdikmvxp]|mb|gb|kb)$/i.test(tok)) g -= J.code;
+            else if (UNITS.has(t.unit)) g += W.unit + (t.unit.length === 1 ? 4 : 0);
+          }
+          if (short) g += W.unit;
+          if ((/^[тТ]\.$/.test(t.own) && k + 1 < n && /^[депкн]\.[,;:)]?$/.test(info[k + 1].own)) || (/^[депкн]\.[,;:)]?$/.test(t.own) && k > 0 && /^[тТ]\.$/.test(info[k - 1].own))) g += 6;
+          if (k > 0 && i === items[k - 1].i + 2 && slipped(info[k - 1].own, t.own)) g = Math.max(g, -10);
+          if (items[k].typed === 'en') {
+            g -= short ? 0 : t.less;
+            if (/^(?:lt|gt|nbsp|amp|quot);$/.test(tok) && parts[i - 2] === '&') g -= J.flag;
+            if (shy[k] && tok !== 'c') g -= (formula ? J.tiny : J.single) / (fresh ? 2 : 1);
+            if (!shouting && cap(k) && (cap(k - 1) || cap(k + 1))) g -= J.code;
+            if (tok === 'N' && counted) g -= J.flag;
+            if (SIGN.test(parts[i - 2] || '') || SIGN.test(parts[i + 2] || '')) g -= J.code;
+          }
+        }
+        list.push([g, alone, phrase]);
+      }
+      return { list, strange };
+    }
+
+    return (items, parts) => {
+      const n = items.length;
+      if (!n) return [];
+      const typed = items.map(it => parts[it.i]);
+      const info = items.map((it, k) => read(typed[k], it.typed));
+      const { list, strange } = weigh(items, parts, typed, info);
+      const mine = new Set(items.map(it => it.i));
+      const foreign = i => i >= 0 && i < parts.length && !mine.has(i) && /[A-Za-z]{2}/.test(parts[i]) && !/[А-Яа-яЁё]/.test(parts[i]) && !MENTION.test(parts[i]);
+      const after = items.map(it => foreign(it.i - 2) && !BREAK.test(parts[it.i - 2]));
+      const ahead = items.map((it, k) => foreign(it.i + 2) && !BREAK.test(typed[k]));
+      const strong = list.map((e, k) => items[k].typed === 'en' && Math.max(e[1], e[2] - J.phrase) - e[0] > 6);
+      let latin = strong.filter(Boolean).length;
+      for (let i = 0; i < parts.length; i += 2) if (foreign(i)) latin++;
+      const from = new Int8Array(n * 8).fill(-1);
+      let old = new Float64Array(8).fill(-Infinity);
+      for (let k = 0; k < n; k++) {
+        const now = new Float64Array(8).fill(-Infinity);
+        const en = items[k].typed === 'en';
+        const same = k > 0 && items[k - 1].typed === items[k].typed;
+        const next = k > 0 && items[k].i === items[k - 1].i + 2;
+        const apart = !next || /[.!?…:;,)»"\/]$/.test(typed[k - 1]) || parts[items[k].i - 1].includes('\n');
+        const link = next && typed[k] !== typed[k - 1] ? together(info[k - 1].tail, info[k].head) : 0;
+        for (let to = 0; to < 8; to++) {
+          const s = to >> 1;
+          const stuck = to & 1;
+          const right = (s !== OWN) === en;
+          if (stuck ? right && !en : !right) continue;
+          const odd = right ? 0 : (strange[k] ? J.unknown : 0) + (s === OWN && latin > (strong[k] ? 1 : 0) ? J.tech : 0);
+          const e = list[k][s === OWN ? 0 : s === ALONE ? 1 : 2] - (stuck ? (right ? J.stay : J.wrong) : 0);
+          if (k === 0) {
+            if (s !== NEXT || after[k]) now[to] = e - (s === FIRST ? (n === 1 && en ? 0.5 : J.english) : 0) - (stuck ? J.first + odd : 0);
+            continue;
+          }
+          for (let q = 0; q < 8; q++) {
+            if (old[q] === -Infinity) continue;
+            const p = q >> 1;
+            if (p === FIRST && s !== NEXT && !ahead[k - 1]) continue;
+            if ((s === ALONE || s === FIRST) && p !== OWN && !apart) continue;
+            if (s === NEXT && p < FIRST && !after[k]) continue;
+            const step = s === OWN ? (p === OWN ? link : p === NEXT ? -J.leave : 0) : s === FIRST ? -J.phrase : s === NEXT ? -J.next : 0;
+            const slip = !stuck ? 0 : q & 1 ? (same ? 0 : J.again) : J.prior + (same ? 0 : J.jump) + odd;
+            const v = old[q] + step - slip + e;
+            if (v > now[to]) {
+              now[to] = v;
+              from[k * 8 + to] = q;
+            }
+          }
+        }
+        old = now;
+      }
+      for (const x of [FIRST * 2, FIRST * 2 + 1]) old[x] -= ahead[n - 1] ? 0 : n > 1 ? 1000 : items[0].typed === 'en' ? 0 : J.lone;
+      let best = old.indexOf(Math.max(...old));
+      const out = new Array(n);
+      for (let k = n - 1; k >= 0; k--) {
+        const s = best >> 1;
+        const target = s === OWN ? 'ru' : 'en';
+        const text = target === items[k].typed ? null : target === 'ru' ? info[k].own : s === ALONE && n > 1 ? info[k].one : info[k].full;
+        out[k] = { typed: items[k].typed, target, text };
+        best = from[k * 8 + best];
+      }
+      return out;
+    };
+  })();
+
+  function standing(p, prev, flowing, next) {
+    const onward = next && next.typed === 'en' && next.target === 'ru';
+    if (!/^[,;'"`~\[\]{}<>:]+[?&!\/]*$/.test(p) || (next ? !onward : !flowing) || (!flowing && !/^["']'/.test(p))) return null;
+    const core = p.replace(/[?&!\/]+$/, '');
+    if (core.length === 1 && /[,;:]/.test(core)) {
+      const corpus = lang.corpus();
+      return corpus && prev && corpus.count(`${prev} ${convert(core, 'en', 'ru')}`.toLowerCase().replace(/ё/g, 'е')) >= 5 ? convert(p, 'en', 'ru') : null;
+    }
+    if (core.length === 1 && !next) return null;
+    return core.length === 1 || /^(?:,+|["']'+)$/.test(core) ? convert(p, 'en', 'ru') : null;
   }
 
   function smartConvert(text, opts = {}) {
     if (latin.on()) return latin.convert(text, opts);
     const mode = opts.mode || 'auto';
     variant = '';
-    const parts = text.split(/(\s+)/);
-    const infos = parts.map((p, i) => (i % 2 === 1 || p === '' ? null : analyze(p)));
+    const parts = text.split(mode === 'auto' && STRUCK.test(text) ? /(\s+|~~)/ : /(\s+)/);
+    const infos = parts.map((p, i) => (i % 2 === 1 || p === '' ? null : mode === 'auto' && p[0] === '@' && mentioned(parts, i) ? { typed: 'en', fixed: true } : analyze(p)));
     const letters = text.match(N() === 'ru' ? /[A-Za-zА-Яа-яЁё]/g : new RegExp(`[A-Za-z${NAT()}]`, 'g')) || [];
     const shouting = letters.filter(c => c !== c.toLowerCase()).length > letters.length * 0.5;
 
@@ -4842,7 +7395,12 @@ const smart = (() => {
       if (info && info.typed && !info.fixed) items.push({ i, typed: info.typed });
     }
 
-    const kept = mode === 'auto' ? translit.spans(text) : [];
+    let wrong = false;
+    if (N() === 'sr' && mode === 'auto') {
+      const plain = text.replace(/(^|[\s(«"„“])\[([^[\]\n]*[A-Za-zčćđšžČĆĐŠŽ][^[\]\n]*)\](?=$|[\s.,;:!?"»”)])/g, '$1$2');
+      wrong = /[A-Za-z.,!?]@(?![\w.@-])/.test(text) || (plain.match(/[A-Za-zčćđšžČĆĐŠŽ\[\];'\\]+/g) || []).some(translit.slip);
+    }
+    const kept = mode === 'auto' && !wrong ? translit.spans(text) : [];
     if (kept.length) {
       let at = 0;
       const starts = parts.map(p => {
@@ -4856,16 +7414,11 @@ const smart = (() => {
         items.splice(j, 1);
       }
     }
-    if (N() === 'sr' && mode === 'auto') {
-      const plain = text.replace(/(^|[\s(«"„“])\[([^[\]\n]*[A-Za-zčćđšžČĆĐŠŽ][^[\]\n]*)\](?=$|[\s.,;:!?"»”)])/g, '$1$2');
-      const words = plain.match(/[A-Za-zčćđšžČĆĐŠŽ\[\];'\\]+/g) || [];
-      const wrong = /[A-Za-z.,!?]@(?![\w.@-])/.test(text) || words.some(w => /[qwxyQWXY\[\];'\\]/.test(w) && lang.zipf('en', w.toLowerCase()) < PARAMS.acronymZipf);
-      if (!wrong) {
-        for (let j = items.length - 1; j >= 0; j--) {
-          if (items[j].typed !== 'en') continue;
-          infos[items[j].i].fixed = true;
-          items.splice(j, 1);
-        }
+    if (N() === 'sr' && mode === 'auto' && !wrong) {
+      for (let j = items.length - 1; j >= 0; j--) {
+        if (items[j].typed !== 'en') continue;
+        infos[items[j].i].fixed = true;
+        items.splice(j, 1);
       }
     }
     let states;
@@ -4886,13 +7439,11 @@ const smart = (() => {
         }
       }
     }
-    if (mode === 'auto') {
+    const judged = mode === 'auto' && N() === 'ru' ? judge(items, parts) : null;
+    if (judged) states = judged.map(d => d.target);
+    else if (mode === 'auto') {
       for (const it of items) {
-        const te = tokenEmissions(parts[it.i], it.typed);
-        it.em = te.em;
-        it.hit = te.hit;
-        it.text = te.text;
-        it.variant = te.variant;
+        Object.assign(it, tokenEmissions(parts[it.i], it.typed));
       }
       states = viterbi(items);
     } else {
@@ -4914,10 +7465,10 @@ const smart = (() => {
 
     const decision = new Array(parts.length).fill(null);
     items.forEach((it, k) => {
-      decision[it.i] = { typed: it.typed, target: states[k], text: it.text ? it.text[states[k]] : null, variant: it.variant ? it.variant[states[k]] : undefined };
+      decision[it.i] = judged ? judged[k] : { typed: it.typed, target: states[k], text: it.text ? it.text[states[k]] : null, variant: it.variant ? it.variant[states[k]] : undefined };
     });
 
-    if (mode === 'auto' && !shouting) {
+    if (mode === 'auto' && !shouting && !judged) {
       const kept = k => !items[k] || states[k] === items[k].typed;
       items.forEach((it, k) => {
         const amid = (items[k - 1] || items[k + 1]) && kept(k - 1) && kept(k + 1);
@@ -4959,13 +7510,14 @@ const smart = (() => {
         a = b;
       }
     }
-    if (mode === 'auto') {
+    if (mode === 'auto' && !judged) {
       items.forEach((it, k) => {
         if (k === 0 || it.typed !== 'ru' || states[k] === 'ru' || states[k - 1] !== 'ru' || items[k - 1].typed !== 'ru') return;
         if (items[k - 1].i !== it.i - 2) return;
         if (slipped(parts[items[k - 1].i], parts[it.i])) decision[it.i] = { typed: 'ru', target: 'ru', text: null };
       });
-      if (N() === 'ru') keepRussianRuns(items, states, decision, parts);
+      weighLatin(items, decision, parts);
+      if (N() !== 'ru') sober(items, decision, parts);
     }
 
     let last = null;
@@ -5007,9 +7559,11 @@ const smart = (() => {
         const onward = ahead && ahead.typed === 'en' && ahead.target === 'ru';
         const opening = uk && native && p[0] === '"' && onward && (i === 0 || /[.!?…]["»)]*$/.test(out[i - 2] || '') || /\n/.test(parts[i - 1] || ''));
         const lone = opening || (uk ? flowing && p[0] !== '"' && (p[0] === ';' || onward || (p[0] === "'" && !ahead)) : flowing && onward);
-        if (zh) d = { typed: 'en', target: 'ru', text: (p[0] === ':' ? 'Ж' : 'ж') + convertPunct(p.slice(1), 'en', 'ru') };
+        const beside = N() === 'ru' && mode === 'auto' && !zh ? standing(p, prev, last && last.typed === 'en' && last.target === 'ru', nextD()) : null;
+        if (beside) d = { typed: 'en', target: 'ru', text: beside };
+        else if (zh) d = { typed: 'en', target: 'ru', text: (p[0] === ':' ? 'Ж' : 'ж') + convertPunct(p.slice(1), 'en', 'ru') };
         else if (lone) d = { typed: 'en', target: 'ru', text: convert(first, 'en', 'ru') + convertPunct(p.slice(first.length), 'en', 'ru') };
-        else d = (mode === 'auto' ? letterlessFlip(p) : mode === 'en>ru') ? { typed: 'en', target: 'ru', whole: true } : null;
+        else d = (mode === 'auto' ? letterlessFlip(p, [last, nextD()].some(x => x && x.typed === 'en' && x.target === 'ru')) : mode === 'en>ru') ? { typed: 'en', target: 'ru', whole: true } : null;
       }
       else if (!infos[i].fixed) {
         const nb = last || firstDecided;
@@ -5237,11 +7791,11 @@ const marks = (() => {
 })();
 
 const spacing = (() => {
-  const BEFORE = /(?<=[\p{L}\p{N})»"'\]])[ \t ]+(?=[,.;:!?](?:[ \t]|\n|$))/gu;
-  const BEFORE_FR = /(?<=[\p{L}\p{N})»"'\]])[ \t ]+(?=[,.](?:[ \t]|\n|$))/gu;
+  const BEFORE = /(?<=[\p{L}\p{N})»"'\]])[ \t\u00a0\u202f]+(?=[,.;:!?](?:[ \t\u00a0]|\n|$)|[,.!?][»"”“’)\]*~\u200e\u200f]+(?:[ \t\u00a0]|\n|$))/gu;
+  const BEFORE_FR = /(?<=[\p{L}\p{N})»"'\]])[ \t\u00a0]+(?=[,.][»"”“’)\]*~]*(?:[ \t\u00a0]|\n|$))/gu;
   const AFTER_COMMA = /(?<=[а-яёіїєґ]),(?=[а-яёіїєґ])/giu;
   const AFTER_STOP = /(?<=[а-яёіїєґ]{2})([.!?])(?=[А-ЯЁІЇЄҐ][а-яёіїєґ])/gu;
-  const UNIT = /(?<![\p{L}\p{N}_.,:-])(?![345]г(?![\p{L}\p{N}_]))(\d+(?:[.,]\d+)?)(см|мм|км|кг|мг|мл|гр|руб|шт|мин|сек|мб|гб|кб|тб|мпикс|мгц|ггц|квт|вт|г|л|м|ч|р)(?![\p{L}\p{N}_])/gu;
+  const UNIT = /(?<![\p{L}\p{N}_.,:-])(?![345]г(?![\p{L}\p{N}_]))(\d+(?:[.,]\d+)?)(см|мм|км|кг|мг|мл|гр|руб|грн|тыс|млн|млрд|трлн|шт|мин|сек|мб|гб|кб|тб|мпикс|мгц|ггц|квт|вт|г|л|м|ч|р)(?![\p{L}\p{N}_])/gu;
 
   let native = null;
 
@@ -5273,6 +7827,7 @@ const spacing = (() => {
       const bare = w.replace(/[^\p{L}\p{M}]/gu, '').toLowerCase();
       return [pair.native(), 'en'].some(c => lang.zipf(c, bare) > 0 || lang.validWord(c, bare));
     };
+    if (/(?<!\p{L})[όο]$/iu.test(left) && /^τι/iu.test(right)) return false;
     return /^[(«"'„“\[]*[\p{L}\p{M}]+$/u.test(left) && /^[\p{L}\p{M}]+[)»"'”\].,!?;:…]*$/u.test(right) && one(left) && one(right) && known(left) && known(right);
   }
 
@@ -5319,6 +7874,13 @@ const grammar = (() => {
 
   const CODE_RE = /[\/\\_=<>{}|~*`^]|\$[A-Za-z_{(]|\w\(|=>|::|\s-{1,2}[a-z]|\b[\w-]+\.(?:js|py|ts|sh|json|txt|md|html|css|cpp|rs|go)\b/i;
   const ITS_NEXT = new Set('a not been time the going very too just hard an all important really my so better about difficult easy like still possible raining true ok already no only your cold impossible getting obvious probably quite nice almost unlikely in always worth dangerous clear more as pretty necessary hot one up tom because you what over likely easier now me something for on strange fun nothing fine done never our his highly okay safe supposed much snowing completely called wrong said that amazing such interesting funny her mine definitely enough absolutely also got useless rather written their even urgent starting become freezing sad him extremely made exactly rude happening pointless sunny totally none certainly far cool common unclear doubtful often out nearly from tough forbidden to ten at beyond working simple truly part gone where quiet weird perfectly well cloudy friday expensive this cheaper monday simply healthy thirty coming yours entirely surprising rare windy alright chilly'.split(' '));
+  const ITS_HELD = new Set('of for in with on by from at into over under through during within without against upon unlike despite across behind towards toward among around between per beyond above below to via inside outside near'.split(' '));
+  const ITS_LOOSE = new Set(('hard important easy difficult possible true cold impossible obvious nice unlikely dangerous clear pretty necessary hot likely easier strange fun fine highly safe called wrong amazing interesting funny useless urgent sad rude pointless '
+    + 'sunny far cool common unclear doubtful tough working simple quiet weird cloudy expensive cheaper healthy surprising rare windy alright chilly more better only one time part forbidden truly perfectly entirely surprisingly extremely certainly completely coming rather almost').split(' '));
+  const ITS_CLOSE = new Set(('to that for when if and but or because cause cuz coz how what not in on at here there now today tonight outside enough right why where as than of about so too just this it you i we they he she my your his her their our the a an been going getting '
+    + 'like lol lmao haha tho though tbh man bro dude guys yeah yes no ok okay then again also still really very isnt innit anyway out with from by up off all after before since until we\'re i\'m you\'re they\'re he\'s she\'s it\'s im isn\'t don\'t dont').split(' '));
+  const PLAIN_PREV = new Set(('the a an my your his her its our their this that these those to as may might could can would will must should do did does be is was were are been became become becomes fell fall falls feel feels felt feeling '
+    + 'so very too really in of like from for no not quite pretty how just user group device product order item account app client seriously mentally critically terminally gravely chronically get got getting taken goes go went going').split(' '));
   const LETS_NEXT = new Set('go not get see hope talk do take try have just find eat make wait play meet start be sit drink give leave stop keep all ask buy discuss call look put forget stay walk move begin sing let learn'.split(' '));
   const AMBIGUOUS = {
     ill: ["I'll", new Set('be do go never have get take tell give see try call make let come buy help ask stay wait leave show meet find need probably pay keep just talk always send ever bring put write eat miss lend look pick visit stop teach kill explain phone check only drive start ring speak bet definitely finish fix return follow deal walk sleep catch wash pass work say read remember watch study answer cook turn arrive die clean certainly introduce think spend still play handle stand drop win shoot save change join know run support lose carry order protect stick set love live cut throw likely manage sit open marry hold not hire hang grab treat accompany fire add figure thank prove arrange listen really'.split(' '))],
@@ -5329,7 +7891,7 @@ const grammar = (() => {
     shed: ["she'd", new Set('be do been never help like done rather come try call win go have wait gone lost buy look probably made leave also pay just ever known eat already planned likely lied take only spent bought seen quit had love'.split(' '))],
     shell: ["she'll", new Set('be do never come have go get probably try win help wait give need take'.split(' '))],
   };
-  const WERE_PREV = new Set('^ if when that because think know now while and but so since as what where how guess sure afraid whether once until though although maybe bet hope glad believe'.split(' '));
+  const WERE_PREV = new Set('^ if when because think know now while so since what where how guess sure afraid whether once until though although maybe bet hope glad believe'.split(' '));
   const WERE_NEXT = new Set('going not all still doing here just very trying a looking having getting talking waiting supposed planning ready out about hoping expecting leaving taking coming at making working sorry lucky running moving done now almost gonna pretty being glad meeting always from open friends eating happy safe only staying playing back prepared proud learning giving up heading together no watching living starting finally studying good buying quite losing grateful saying worried afraid probably investigating thinking actually concerned busy lost tired building'.split(' '));
   const SKIP_TOKEN_RE = /[\/\\@_\d]|:\/\/|^www\./i;
   const SENTENCE_START_FIXED = /(^|[.!?]+[)\]]*\s+)([a-zа-яёіїєґ]+(?:'[а-яёіїєґ]+)?)(?=[\s,;:!?"')»\]]|\.(?![a-zа-яёіїєґ])|$)/g;
@@ -5383,14 +7945,19 @@ const grammar = (() => {
         return matchCase(word, fixed);
       });
     });
-    const pronouns = out.replace(/(?<![A-Za-z'’\/@.\-])(its|lets)(\s+)([A-Za-z]+)(?![A-Za-z'’])/gi, (match, word, space, next) => {
+    const pronouns = out.replace(/(?<![A-Za-z'’\/@.\-])(its|lets)(\s+)([A-Za-z]+)(?![A-Za-z'’])/gi, (match, word, space, next, offset, whole) => {
       const isIts = word.toLowerCase() === 'its';
       if (!(isIts ? ITS_NEXT : LETS_NEXT).has(next.toLowerCase())) return match;
+      if (isIts && ITS_HELD.has(previousWord(whole.slice(0, offset)))) return match;
+      if (isIts && ITS_LOOSE.has(next.toLowerCase())) {
+        const [, link, after] = /^(-)?(?:[ \t\u00a0]+([A-Za-z']+))?/.exec(whole.slice(offset + match.length));
+        if (link || (after && !ITS_CLOSE.has(after.toLowerCase()) && !/ing$/i.test(after))) return match;
+      }
       count++;
       return matchCase(word, isIts ? "it's" : "let's") + space + next;
     });
-    const ambiguous = pronouns.replace(/(?<![A-Za-z0-9_'’\/@.\-])(ill|id|well|wed|hell|shed|shell)(\s+)([A-Za-z]+)(?![A-Za-z0-9_'’@\/])/gi, (match, word, space, next) => {
-      if (word === word.toUpperCase() && word.length > 1) return match;
+    const ambiguous = pronouns.replace(/(?<![A-Za-z0-9_'’\/@.\-])(ill|id|well|wed|hell|shed|shell)(\s+)([A-Za-z]+)(?![A-Za-z0-9_'’@\/])/gi, (match, word, space, next, offset, whole) => {
+      if ((word === word.toUpperCase() && word.length > 1) || PLAIN_PREV.has(previousWord(whole.slice(0, offset)))) return match;
       const [fixed, follow] = AMBIGUOUS[word.toLowerCase()];
       if (!follow.has(next.toLowerCase())) return match;
       count++;
@@ -5436,13 +8003,18 @@ const grammar = (() => {
     return list;
   }
 
+  const mostlyEnglish = part => {
+    const words = (part.match(/[A-Za-z]+(?:'[A-Za-z]+)*/g) || []).filter(w => !/^[ia]$/i.test(w));
+    return words.length < 3 || words.filter(w => lang.zipf('en', w.toLowerCase()) >= (w.length < 3 ? 5 : 3.5) || CONTRACTIONS[w.toLowerCase()]).length * 2 >= words.length;
+  };
+
   function englishOnly(text) {
     if (!pair.latinOnly()) {
-      if (translit.plain(text)) return restoreApostrophes(text);
+      const free = translit.plain(text);
       let count = 0;
       let capitals = 0;
       const out = text.replace(/[^.!?\n]+[.!?\n]*/g, (part, at) => {
-        if (!translit.english(text, at)) return part;
+        if (free ? !mostlyEnglish(part) : !translit.english(text, at)) return part;
         const r = restoreApostrophes(part);
         count += r.count;
         capitals += r.capitals;
@@ -5472,7 +8044,78 @@ const grammar = (() => {
   return { check, sentenceStarts };
 })();
 
+const german = (() => {
+  const DET = /^(?:der|die|das|dem|den|des|(?:ein|mein|dein|sein|unser|kein)(?:e|en|em|er|es)?|ihre[mnrs]?|eure[mnrs]?|diese[mnrs]?|jede[mnrs]?|jene[mnrs]?|welche[mnrs]?|zum|zur|im|am|vom|beim|ins|ans|aufs|fürs)$/;
+  const FEMALE = /^(?:zur|\p{L}+er?)$/u;
+  const ACTIONS = new Set(('leben essen treffen wissen rennen vertrauen verhalten vorgehen versprechen lächeln beben rasen bedenken schrecken eintreffen vorhaben verfahren unternehmen vermögen fernsehen fragen antworten folgen stimmen grenzen '
+    + 'gründen tagen steuern siegen rollen formen regeln posten gießen ringen gedenken vernehmen baden graben filmen kreisen zielen werten summen streifen schwächen haushalten abendessen').split(' '));
+  const NEUTER = new Set(('leben essen spiel licht wetter band recht treffen unternehmen verfahren verhalten vertrauen vorhaben finale rennen verbot kreuz schiff bein baby design magazin marketing image model heim fach vermögen eintreffen lächeln beben dutzend '
+    + 'versprechen wiedersehen leid maß ticket match event profil bild alter viertel dach geld ende gras glück').split(' '));
+  let sure = null;
+  let loose = null;
+
+  function load() {
+    if (sure) return;
+    let raw = '';
+    try {
+      raw = store.text('nouns_de.txt');
+    } catch {}
+    const [a, b = ''] = raw.split('\n~\n');
+    sure = new Set(a.split('\n').filter(Boolean));
+    loose = new Set(b.split('\n').filter(Boolean));
+  }
+
+  const SLIPS = new Set(['swap', 'dupdel', 'slip', 'near', 'miss', 'squeeze', 'sound', 'soft', 'rule', 'short']);
+  const DESCRIBED = /^(?:\p{Ll}{2,}(?:e|en|er|es|em)|\p{Ll}+ste[nrs]?)$/u;
+  const LINKING = /^(?:oder|aber|unter|über|hinter|gegen|zwischen|neben|außer|wider|immer|wieder|heute|gerne|leider|bisher|vorher|nachher|sondern|haben|werden|wurden|waren|hatten|sagen|sagte[nr]?|meinte|erklärte|berichte[nt]|unterlag|besiegte|traf|spielte|heißen|namens|wegen|neuer|ohne)$/;
+
+  function fits(text, at, word, fix, info) {
+    const kind = info.kind;
+    if (!SLIPS.has(kind) && !(kind === 'dupins' && word.length >= 9)) return false;
+    const after = (text.slice(at + word.length, at + word.length + 30).match(/^[ \u00a0]([\p{L}\p{M}'’-]+)/u) || [])[1] || '';
+    if (/^\p{Lu}/u.test(after)) return false;
+    load();
+    const lower = fix.toLowerCase();
+    const noun = sure.has(lower) || loose.has(lower);
+    if (!noun) return false;
+    const before = (text.slice(Math.max(0, at - 40), at).match(/([\p{L}\p{M}'’-]+)[ \u00a0]$/u) || [])[1] || '';
+    if (/^\p{Lu}/u.test(before) && !DET.test(before.toLowerCase())) return false;
+    const led = DET.test(before.toLowerCase()) || (DESCRIBED.test(before) && !LINKING.test(before));
+    return led || word.length >= 9;
+  }
+
+  function check(text) {
+    const first = (text.match(/\p{L}/u) || [''])[0];
+    if (pair.native() !== 'de' || !first || first === first.toLowerCase() || text === text.toUpperCase()) return { out: text, count: 0 };
+    load();
+    if (!sure.size) return { out: text, count: 0 };
+    let count = 0;
+    const out = text.replace(/(?<![\p{L}\p{M}\p{N}@#_/\\.'’-])\p{Ll}[\p{L}\p{M}]+(?![\p{L}\p{M}\p{N}@_/\\'’-]|\.\p{L})/gu, (word, at) => {
+      if (word !== word.toLowerCase()) return word;
+      if (!sure.has(word)) {
+        if (!loose.has(word)) return word;
+        const det = (text.slice(0, at).match(/([\p{L}]+)[ \u00a0]$/u) || [])[1];
+        const next = (text.slice(at + word.length).match(/^[ \u00a0]([\p{L}-]+)/u) || [])[1] || '';
+        if (!det || !DET.test(det.toLowerCase())) return word;
+        const d = det.toLowerCase();
+        if (word.endsWith('e') && !FEMALE.test(d)) return word;
+        if (d === 'das' && !NEUTER.has(word)) return word;
+        if (ACTIONS.has(word) && (d === 'die' || (d === 'das' && /^(?:wir|sie|alle|die)$/i.test(next)))) return word;
+        if (next && (/^\p{Lu}/u.test(next) || sure.has(next.toLowerCase()))) return word;
+      }
+      if (latin.sentenceLang(text, at) !== 'de') return word;
+      count++;
+      return word[0].toUpperCase() + word.slice(1);
+    });
+    return { out, count };
+  }
+
+  return { check, fits };
+})();
+
 const commas = (() => {
+  const PARAMS = { doubt: 0.5 };
+  const WAITING = /(?<![а-яё])(?:(?:по|пере|обо)?жд(?:и|ите|ать|ем|у|ала?|али)|подожд(?:и|ите|ать|ем|у)|погоди(?:те)?|постой(?:те)?|посиди(?:те)?|сиди(?:те)?|потерпи(?:те)?|дожди(?:сь|тесь))[ \u00a0]+пока(?![а-яё])/i;
   const PREPOSITIONS = new Set('в во на с со о об обо из для от до по за у к ко при через над под перед про без после около между среди ради против сквозь благодаря вопреки согласно вследствие ввиду насчет насчёт вокруг возле вдоль внутри вне помимо вместо мимо позади впереди посреди сверх посредством относительно наподобие из-за из-под'.split(' '));
   const COORDINATORS = new Set(['и', 'а', 'но', 'или', 'да', 'ни']);
   const SKIP_AFTER = new Set(['ну', 'ты', 'вы', 'только', 'не', 'ничего', 'потому', 'кроме', 'чем', 'так', 'ли', 'это', 'пока', 'я', 'есть', 'мало', 'вот', 'почти', 'равно', 'смотря', 'словно', 'будто', 'ведь', 'разве', 'непонятно', 'неизвестно', 'неведомо', 'невесть', 'именно']);
@@ -5585,7 +8228,7 @@ const commas = (() => {
   const INTRO_NOT_END = new Set(['по-моему', 'по-твоему', 'по-вашему', 'кстати', 'возможно', 'вероятно', 'конечно']);
 
   function sentenceStart(tokens, i, text) {
-    return i === 0 || /[.!?…]["»)]*$/.test(tokens[i - 1].raw) || text.slice(tokens[i - 1].end, tokens[i].start).includes('\n');
+    return i === 0 || /[.!?…]["»)]*$/.test(tokens[i - 1].raw) || MENTION.test(tokens[i - 1].raw) || text.slice(tokens[i - 1].end, tokens[i].start).includes('\n');
   }
 
   function introMarks(text, tokens, words, marks) {
@@ -5680,7 +8323,7 @@ const commas = (() => {
 
   const RAW_COMMA = new Set();
   const RAW_END = new Set();
-  const IDIOMS = ['ни да ни нет', 'ни жив ни мертв', 'ни ответа ни привета', 'ни с того ни с сего', 'ни так ни сяк', 'ни то ни се', 'ни свет ни заря',
+  const IDIOMS = ['ни да ни нет', 'ни кола ни двора', 'ни нашим ни вашим', 'ни здесь ни там', 'ни жарко ни холодно', 'ни жив ни мертв', 'ни ответа ни привета', 'ни с того ни с сего', 'ни так ни сяк', 'ни то ни се', 'ни свет ни заря',
     'ни рыба ни мясо', 'ни дать ни взять', 'ни больше ни меньше', 'ни много ни мало', 'ни пуха ни пера', 'ни слуху ни духу', 'ни конца ни края',
     'ни шатко ни валко', 'ни взад ни вперед', 'ни днем ни ночью', 'ни себе ни людям', 'ни сном ни духом', 'ни кожи ни рожи', 'ни то ни другое',
     'ни тот ни другой', 'ни та ни другая', 'ни те ни другие', 'ни туда ни сюда', 'ни два ни полтора', 'ни за что ни про что', 'о том о сем',
@@ -5704,6 +8347,42 @@ const commas = (() => {
       }
     }
     return drop;
+  }
+
+  const TOGETHER = [
+    [/(?<![а-яё])тем более$/, /^ что(?![а-яё])/],
+    [/, тогда$/, /^ как(?![а-яё])/],
+    [/, (?:например|к примеру|в частности)$/, /^/],
+    [/(?<![а-яё])ну$/, /^ а(?![а-яё])/],
+    [/(?<![а-яё])вместо того$/, /^ чтоб/],
+    [/(?:^|[.!?…] )(?:оттого|потому|после того|до того|перед тем)$/, /^ (?:что|как)(?![а-яё])/],
+    [/[а-яё] не$/, /^/],
+    [/(?<![а-яё])(?:кстати|честно|короче|собственно|вообще|откровенно|строго|грубо|мягко|проще|иначе|попросту|образно|точнее|вернее|коротко|кратко|условно|прямо|по правде|по совести|между нами|не)$/, /^ (?:говоря|выражаясь)(?![а-яё])/],
+    [/(?<![а-яё])(?:большое|всегда)$/, /^ пожалуйста/],
+    [/(?<![а-яё])говор(?:ю|ишь|ит|им|ите|ят|ил|ила|или|ить)$/, /^ по-(?:вашему|твоему|моему|нашему)/],
+    [/(?<![а-яё])(?:думаю|надеюсь|боюсь|полагаю|рассчитываю|обещаю)$/, /^ (?:(?:там|тут|здесь|туда|сюда|завтра|сегодня|потом|скоро|сейчас|ещё|еще|тоже|просто|разок|снова|опять|вместе|как-нибудь|когда-нибудь) )?(?!(?:есть|опять|хоть|чуть|мать|память|путь|[а-яё]*(?:[ая]сть|ость|ерть|[тцщс]ать|вять|пять))(?![а-яё]))(?:[а-яё]+(?:ть|ться|чь|чься|тись)|[а-яё]*(?:[дй]|нес|вез|вес|спас|полз|рас)ти)(?![а-яё])/],
+    [/(?<![а-яё])(?:господи|боже|ой|ах|эх|ох)? ?да$/, /^ (?:(?:я|ты|он|она|оно|мы|вы|они|это) )?(?:же|ведь|просто|ну|и)(?![а-яё])/],
+    [/^/, /^ потому,/],
+    [/(?<![а-яё])(?:уже|только|лишь|именно|просто|отчасти|хотя бы)$/, /^ потому что/],
+    [/(?<![а-яё])каков[аоы]?$/, /^ (?:я|ты|он|она|оно|мы|вы|они|это)(?![а-яё])/],
+    [/^/, /^ как (?:свои пять|свои 5|облупленн|две капли|снег на голов|рукой сн|ветром сду|корова языком|об стен|сквозь землю|ни в ч[её]м не|нельзя|можно|из ведра|белк[аи] в|по маслу|на ладони|на иголках|в воду)/],
+    [/(?<!(?<![а-яё])(?:столько|вс[её]|всего|всем|всему|то|того|тем|тому|туда|там|тогда|так|такой|такая|такие|такую))$/, /^ (?:кто|что|чего|кому|чем|как|где|куда|когда|сколько|откуда|какой|какая|какие|какую) (?:угодно|попало|прид[её]тся|хочешь|хотите|хочет|хотят)(?=$|[.,!?…)»"])/],
+    [/^/, /^ как знае(?:шь|те)(?=$|[.,!?…)»"])/],
+    [/(?<![а-яё])ни (?:жива|живы|та|те|того|тому|тем|той|тех|в тех|в то|в тот)$/, /^ ни (?:м[её]ртв|друг|в друг)/],
+  ];
+
+  function certain(text, at) {
+    return WAITING.test(text.slice(Math.max(0, at - 12), at + 6))
+      || /^[ \u00a0]+(?:[а-яё]+[ \u00a0]+){2,3}котор/i.test(text.slice(at, at + 60))
+      || /^[ \u00a0]+в то время как(?![а-яё])/i.test(text.slice(at, at + 20))
+      || /(?:^|[.!?…\n][ \u00a0]*)короче$/i.test(text.slice(Math.max(0, at - 12), at));
+  }
+
+  function misplaced(text, at) {
+    if (/^[ \u00a0]*(?:\(|["«“„]?А(?![а-яёА-ЯЁ]))/.test(text.slice(at, at + 5))) return true;
+    const left = text.slice(Math.max(0, at - 30), at).toLowerCase().replace(/[ \u00a0]+/g, ' ');
+    const right = text.slice(at, at + 45).toLowerCase().replace(/[ \u00a0]+/g, ' ');
+    return TOGETHER.some(([before, after]) => after.test(right) && before.test(left));
   }
 
   function check(text) {
@@ -5739,7 +8418,9 @@ const commas = (() => {
     }
     niMarks(text, tokens, words, marks);
     andMarks(text, tokens, words, marks);
-    const positions = [...marks].map(i => tokens[i].end).sort((a, b) => a - b);
+    const weighed = near.gaps(text, 'ru');
+    const ruled = [...marks].filter(i => !MENTION.test(tokens[i].raw)).map(i => tokens[i].end).filter(at => !(weighed.has(at) && weighed.get(at).score < PARAMS.doubt && !certain(text, at)) && !misplaced(text, at));
+    const positions = [...new Set(ruled.concat([...weighed].filter(([at, gap]) => gap.sure && !misplaced(text, at)).map(([at]) => at)))].sort((a, b) => a - b);
     let out = '';
     let last = 0;
     for (const pos of positions) {
@@ -5749,7 +8430,7 @@ const commas = (() => {
     return { out: out + text.slice(last), count: positions.length + removed };
   }
 
-  return { check };
+  return { check, PARAMS };
 })();
 
 const APPIMAGE = process.platform === 'linux' && process.env.APPIMAGE && process.env.APPDIR && __dirname.startsWith(process.env.APPDIR) ? process.env.APPIMAGE : '';
@@ -6157,22 +8838,93 @@ function autoName(res) {
 function checkedList(apostrophes) {
   const code = pair.native();
   const cased = pair.cased();
-  const items = pair.spell() ? [T('checked_spelling'), apostrophes && T('checked_apostrophes'), cased && T('checked_capitals'), code === 'ru' && T('checked_commas')].filter(Boolean) : [];
+  const items = pair.spell() ? [T('checked_spelling'), apostrophes && T('checked_apostrophes'), cased && T('checked_capitals'), (code === 'ru' || store.has(`comma_${code}.txt`)) && T('checked_commas')].filter(Boolean) : [];
   return items.length ? i18n.list(items) : '';
 }
 
+const serbian = (() => {
+  const TWO = { lj: 'љ', nj: 'њ', dž: 'џ' };
+  const FAR = 1.5;
+
+  function single(word, map) {
+    return [...word].map(ch => map[ch] || ch).join('');
+  }
+
+  function letters() {
+    const map = {};
+    for (const [cyr, lat] of Object.entries(pair.get().translit.map)) if (lat.length === 1) map[lat] = cyr;
+    return map;
+  }
+
+  function native(word, map, bare) {
+    const low = word.toLowerCase();
+    if (/[^a-zčćđšž]|[qwxy]/.test(low) || (word !== low && word !== word.toUpperCase() && word.slice(1) !== low.slice(1))) return null;
+    let own = low.replace(/lj|nj|dž|./g, x => TWO[x] || map[x] || x);
+    let z = lang.zipf('sr', own);
+    if (z === 0 && /lj|nj|dž/.test(low)) {
+      const apart = single(low, map);
+      const other = lang.zipf('sr', apart);
+      if (other > 0 || (lang.validWord('sr', apart) && !lang.validWord('sr', own))) [own, z] = [apart, other];
+    }
+    const top = translit.best(low, 'sr');
+    const valid = lang.validWord('sr', own);
+    if (top.word && top.word !== own && top.z >= 3 && (valid ? bare && top.z >= z + FAR : top.z >= z + (bare ? 0.3 : 0.8) && lang.validWord('sr', top.word))) return top.word;
+    return z === 0 && !valid && top.z < 3 && lang.zipf('en', low) >= 3 ? null : own;
+  }
+
+  function check(text) {
+    if (pair.native() !== 'sr' || !/[A-Za-z]{2}/.test(text) || /[\u0400-\u04ff]/.test(text)) return null;
+    const spans = translit.spans(text);
+    if (!spans.length) return null;
+    const map = letters();
+    const bare = !/[čćđšž]/i.test(text);
+    const loud = text === text.toUpperCase();
+    const cyrillic = text.replace(/(?<![\p{L}\p{N}@#_/\\.])[A-Za-zčćđšžČĆĐŠŽ]+(?![\p{N}@_/\\]|\.\p{L})/gu, (word, at) => {
+      if (!translit.inside(spans, at) || (word.length < 6 && word === word.toUpperCase() && !loud)) return word;
+      const hit = native(word, map, bare);
+      return hit ? recase(word, hit) : word;
+    });
+    if (cyrillic === text) return null;
+    const back = part => transliterate(part, pair.get().translit.map);
+    const fixed = fixText(cyrillic);
+    const out = back(fixed.out);
+    const plain = back(cyrillic);
+    const changes = fixed.changes.map(c => ({ ...c, from: back(c.from), to: back(c.to), options: c.options.map(back) }));
+    const names = [...fixed.names];
+    if (plain !== text) {
+      const was = text.match(/[\p{L}]+/gu) || [];
+      const now = plain.match(/[\p{L}]+/gu) || [];
+      if (was.length === now.length) was.forEach((w, i) => w !== now[i] && changes.push({ from: w, to: now[i], index: 0, options: [], why: 'пропущены надстрочные знаки' }));
+      names.unshift(T('fix_accents'));
+    }
+    return { out, names, changes };
+  }
+
+  function recase(source, word) {
+    if (source === source.toLowerCase()) return word;
+    return source.length > 1 && source === source.toUpperCase() ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1);
+  }
+
+  return { check };
+})();
+
 function fixText(text) {
+  const latinized = serbian.check(text);
+  if (latinized) return latinized;
   const accented = latin.restores() ? latin.accents(text) : { out: text, changes: [] };
   const spelled = speller.check(accented.out);
   const spaced = spacing.check(spelled.out);
   const grammatical = grammar.check(spaced.out, { capitals: false });
-  const punctuated = pair.native() === 'ru' ? commas.check(grammatical.out) : { out: grammatical.out, count: 0 };
+  const titled = german.check(grammatical.out);
+  const paused = pair.native() === 'ru' ? commas.check(grammatical.out) : near.pauses(titled.out, pair.native());
+  const english = near.pauses(paused.out, 'en');
+  const punctuated = { out: english.out, count: paused.count + english.count };
   const names = [
     accented.changes.length && T('fix_accents'),
     spelled.changes.length && T('fix_spelling'),
     spaced.count && T('fix_spaces'),
     grammatical.apostrophes && T('fix_apostrophes'),
-    grammatical.capitals && T('fix_capitals'),
+    (grammatical.capitals || titled.count) && T('fix_capitals'),
     punctuated.count && T('fix_commas'),
   ].filter(Boolean);
   if (!names.length && punctuated.out !== text) names.push(T('fix_other'));
@@ -6245,7 +8997,7 @@ function variants(text) {
     }
   } else {
     note = T(pair.native() === 'ru' ? 'note_long_commas' : 'note_long', { n: i18n.num(MAX_FIX_CHARS) });
-    if (caps) add('caps', caps === 2 ? T('row_ignore_caps') : T('row_with_caps'), smartConvert(caps === 2 ? text : flipped).out);
+    if (caps) add('caps', caps === 2 ? T('row_ignore_caps') : T('row_bothcaps'), smartConvert(caps === 2 ? text : flipped).out);
     add('translit', T('row_translit', { lang: pair.short(pair.native()) }), translit.convert(text));
   }
 
@@ -6321,6 +9073,24 @@ function variants(text) {
   return { rows, first, note };
 }
 
+function curl(view, text) {
+  const had = text.match(APOSTROPHE);
+  const most = had.filter(ch => ch === '’').length * 2 >= had.length ? '’' : "'";
+  for (const row of view.rows) {
+    const same = (row.text.match(APOSTROPHE) || []).length === had.length;
+    let n = 0;
+    row.text = row.text.replace(APOSTROPHE, () => (same ? had[n++] : most));
+    row.marks = row.marks.map(m => {
+      const now = row.text.slice(m.s, m.e);
+      const bend = s => (typeof s !== 'string' ? s : s === straight(now) ? now : s.replace(APOSTROPHE, most));
+      const mark = { ...m };
+      for (const k of ['orig', 'from', 'def']) if (k in m) mark[k] = bend(m[k]);
+      if (m.alts) mark.alts = m.alts.map(bend);
+      return mark;
+    });
+  }
+}
+
 function transliterate(text, map) {
   const chars = [...text];
   return chars.map((ch, i) => {
@@ -6334,7 +9104,10 @@ function transliterate(text, map) {
 }
 
 function prepare(raw) {
-  return raw.replace(/\r\n?/g, '\n').replace(CONTROL_CHARS, '');
+  let text = raw.replace(/\r\n?/g, '\n').replace(CONTROL_CHARS, '').replace(/[\u00ad\u2060\ufeff]/g, '').normalize('NFC');
+  if (!/[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff]/.test(text)) text = text.replace(/\u200b/g, '');
+  if (!/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(text)) text = text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+  return text;
 }
 
 function typedWrong(src, t, at, word, code, memo) {
@@ -6430,7 +9203,9 @@ function viewFor(raw) {
   }
   if (!store.ready()) return { rows: [{ id: 'orig', label: T('row_original'), text, marks: [] }], first: 0, note: T('note_no_language'), noLanguage: true };
   if (!pair.hasLetters(text)) return { rows: [], first: 0, note: text.trim() ? T('note_no_letters') : '' };
-  const view = variants(text);
+  const plain = straight(text);
+  const view = variants(plain);
+  if (plain !== text) curl(view, text);
   if (cut) view.note = T('note_cut', { n: i18n.num(MAX_INPUT_CHARS), note: view.note }).trim();
   for (const row of view.rows) sharedKey(row, text);
   for (const row of view.rows) for (const m of row.marks) if (m.why) m.why = i18n.why(m.why);
@@ -7629,7 +10404,7 @@ async function main() {
   const absent = clipboard.missing();
   if (absent) {
     const hint = packageHint();
-    notify(hint ? T('notify_with_hint', { text: absent, hint }) : absent);
+    notify(hint ? T('notify_bothhint', { text: absent, hint }) : absent);
     log(absent);
     process.exit(1);
   }
@@ -7725,5 +10500,5 @@ if (require.main === module) {
     process.exit(1);
   });
 } else {
-  module.exports = { store, layouts, lang, speller, smart, latin, marks, spacing, grammar, commas, clipboard, translit, viewFor, editPairs, pairs, pair, i18n, packsView, VERSION };
+  module.exports = { store, layouts, lang, speller, near, german, serbian, smart, latin, marks, spacing, grammar, commas, clipboard, translit, viewFor, editPairs, pairs, pair, i18n, packsView, VERSION };
 }

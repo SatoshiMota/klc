@@ -3,6 +3,7 @@ import QtQuick
 Item {
     id: btn
     property string label: ''
+    property string spoken: label
     property bool primary: false
     property bool compact: false
     property bool done: false
@@ -16,6 +17,10 @@ Item {
     implicitWidth: Math.max(compact ? 0 : 118, caption.implicitWidth + (compact ? 26 : 44))
     implicitHeight: Math.round(th.base * (compact ? 2.5 : 3.3))
     opacity: enabled ? 1 : 0.55
+    Accessible.role: Accessible.Button
+    Accessible.name: spoken
+    Accessible.focusable: true
+    Accessible.onPressAction: if (enabled && !done) clicked()
 
     Rectangle {
         visible: btn.kind === 'hard' && !btn.done && !btn.down

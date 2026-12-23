@@ -1,5 +1,57 @@
 # Changes
 
+## 1.0.7
+
+The words around
+
+- KLC now reads the words around a word and fixes a real word typed for another one, in 17 languages. Russian: они вышли за приделы города → за пределы, флаг развивается на ветру → развевается, предвыборная компания → кампания, он пришел с роботы → с работы. English: better then ever → better than ever, loose weight → lose weight. German: ich weiß, das du → dass du. French: il a manger → il a mangé. For Russian there are 228 pairs of words that sound alike (посвятить and посветить, честь and часть).
+- Commas in 22 languages, not only in Russian: Ukrainian Я думаю що → Я думаю, що, German Wenn du willst komme ich → Wenn du willst, komme ich, Polish Myślę że → Myślę, że, English Yes I know → Yes, I know, and also Belarusian, Czech, Slovak, Bulgarian, Hungarian, French, Spanish, Portuguese, Italian, Slovenian, Croatian, Serbian, Macedonian, Lithuanian, Latvian, Estonian and Romanian. KLC adds a comma only when it is sure, so it misses many, above all in French, Italian, Spanish, English and Romanian.
+- Russian commas before an address and in more turns of speech: Привет Саша → Привет, Саша; Если хочешь приходи → Если хочешь, приходи. Wrong commas are gone from тем более что and кстати говоря.
+- Common mistakes in phrases, about 3 200 patterns in 22 languages. English: an university → a university, he dont know → he doesn't know, I am student → I am a student, too much people → too many people. Russian: согласно договора → согласно договору, обоими руками → обеими руками, это более лучше → это лучше, у меня нет не друзей не денег → у меня нет ни друзей, ни денег. Ukrainian: самий кращий → найкращий. German: größer wie ich → größer als ich. Spanish: hubieron muchos problemas → hubo. Italian: se avrei tempo → se avessi tempo. Portuguese: para mim fazer → para eu fazer.
+
+Split words and hyphens
+
+- Words written apart are joined, and missing hyphens are added. Russian: соц сети → соцсети, тех поддержка → техподдержка, не кто → никто, на сколько это важно → насколько, 15 летний → 15-летний, два три дня → два-три дня, чай с льдом → чай со льдом; a mistake in one half of a word with a hyphen is found too (девченка-продавец → девчонка-продавец).
+- The same in other languages. English: be cause → because, mother in law → mother-in-law, a part time job → a part-time job. German: Haupt Bahnhof → Hauptbahnhof, 60 jährige → 60-jährige, auf gehört → aufgehört. French: à ce moment là → à ce moment-là, as tu → as-tu, vingt deux → vingt-deux. Ukrainian: будь який → будь-який, як що → якщо. Polish: chciał bym → chciałbym. Czech: ne vím → nevím. Romanian: mi a spus → mi-a spus. And also Belarusian, Slovak, Spanish, Italian, Portuguese, Hungarian and Bulgarian.
+- A stray space inside a word is found in 22 languages (Italian gr ande → grande, Turkish ta rafından → tarafından).
+
+Fewer wrong changes
+
+- A name at the start of a sentence is left alone much more often. Мерц заявил became Меры заявил, Aryna Sabalenka became Rayna Sabalenka, and Akor Adams became Amor Adams.
+- Modern words are known: дипфейк, дроновод, самозапрет and релокант in Russian, шахед in Ukrainian, okupación in Spanish, and about 2 600 more in 21 languages.
+- Russian: fewer wrong changes in edited text. в тихую погоду, ничего не известно, на совсем другие and деньги на счет суда stay as they are. In 14 000 sentences of news and Tatoeba KLC changed 371 before and now changes 140, and a third of those are missing commas.
+- Russian: about 36 000 more words of chat, games and IT and 55 000 more word forms from news are known, so съелось, просрочился, мусоровозка, гепатолог or хочешь покодить are no longer "corrected". Misspelled words that had got into the dictionary are gone.
+- Russian: long words are no longer cut in two when no one writes them that way (рендерили → рендер или, купончик → купон чик, замкомвзвода → замком взвода). A missing space between real words is still found (управлятьрасходами, всеголишь).
+- Tweets, chat and Latin spellings of Serbian, Belarusian and Mongolian change far less often into something else.
+
+Layout
+
+- Letters typed with a dead key are read. ¿Cómo estás? typed with the English layout on comes out as +C'omo est'as_, and KLC used to leave it like that. This covers Spanish, Portuguese (Voc|e n\ao → Você não), French (for[et → forêt), Czech (Te+d → Teď), Slovak, German, Estonian, Turkish (h#al#a → hâlâ), Macedonian and Greek (ΐ), and also the layouts of Latin America and Brazil, the Latvian apostrophe layout and the Hungarian í key.
+- In 17 languages with Latin letters KLC now looks at the whole line, so no words are left half typed in the middle of it: French qu → au, Hungarian 3` → 30, Lithuanian A6 → Aš, Italian per; → però, Croatian 'u → ću. Of 22 889 sentences typed with the English layout on it restores 97% in full; it was 65% (Spanish 6%, now 98%).
+- Correct words are taken for the other layout less often: Hungarian Dunát became Dun't, Turkish Ofis became Of's, German US-Sänger became US'Sänger, Italian V-Team became V'Team.
+- Vietnamese: VNI typed without a Vietnamese keyboard (Tie61ng Vie65t → Tiếng Việt) and text from the Vietnamese layout (T4i 0a7 → Tôi đã).
+- Russian: KLC decides the layout of a whole line at once and knows which Latin words people really write inside Russian text. Before, поставь vps на debian became поставь мзы на debian, and rx 580 и ddr4 became rx 580 и ввк4. On 90 000 comments and chat messages it had never seen, KLC turned 2 509 Latin words into Cyrillic; now it does that to 57. Texts where Russian words became Latin: 270 before, 33 now. English typed in the Russian layout inside a Russian line is found more often. The price: a very short line typed in the wrong layout is missed a little more often.
+- Russian abbreviations from the news (МСД, ЗАЭС, ТЦК) are known and stay Russian.
+
+More mistakes found
+
+- The first word of a sentence, a line or a message is now checked in every language: Зделай пожалуйста → Сделай, пожалуйста; Обнавил драйвер → Обновил драйвер.
+- Common misspellings in 20 languages, 5 600 of them: Polish napewno → na pewno, Bulgarian незнам → не знам, Turkish herşey → her şey, Italian qual'è → qual è, German garnicht → gar nicht, Spanish haber si → a ver si, Ukrainian будьласка → будь ласка, Arabic إنشاء الله → إن شاء الله, and also Czech, Slovak, Serbian, Croatian, Macedonian, Slovenian, Romanian, Hungarian, Greek, French, Portuguese and Azerbaijani.
+- Words written by ear are fixed in English and 17 other languages, also when only the last letters change: Polish muj samochud → mój samochód, Czech jazik → jazyk, Spanish nuebo → nuevo, Portuguese presizo → preciso, Bulgarian мъшки → мъжки, Croatian čovijek → čovjek, English companys → companies, Russian обратитса → обратиться.
+- Russian: по моему ты не прав → по-моему, ты не прав; не верный пароль → неверный пароль; я не давно приехал → я недавно приехал; просвященный → просвещенный; 5го → 5-го, 90х → 90-х, 25лет → 25 лет, 80тыс → 80 тыс; places written with a mistake inside a sentence (в Екатеренбурге → в Екатеринбурге).
+- German: nouns get their capital letter (Ich habe zwei hunde → Hunde), and nouns inside a sentence are checked too.
+- Serbian in Latin letters: missing accents are restored (vec sam otisao → već sam otišao).
+- Ukrainian: ь or ъ in place of an apostrophe is fixed (пьять → п'ять, компьютер → комп'ютер).
+- Greek: ότι θες → ό,τι θες. Persian: می خواهم → می‌خواهم with a half-space. Arabic: a wrong hamza is fixed (إستخدام → استخدام). Italian: E' tardi, perche' → È tardi, perché.
+- A fix no longer loses its accents (Polish bendzie became bedzie, now będzie).
+
+Other
+
+- Russian: long texts with many unknown words are checked faster (20 000 characters of news took 2.4 s, now 1.5 s).
+- Greek in capitals stays without accents.
+- Screen readers: the buttons, options, fixes and styles in the window have names and roles.
+- English: about 2 000 more tech words are known.
+
 ## 1.0.6
 
 - Greek: missing accents are restored (καλημερα → καλημέρα, ειναι → είναι, προιον → προϊόν). When two words differ only in the accent (αλλά and άλλα, ποτέ and πότε), the word turns yellow with both options, and so does Που or Πως at the start of a question (Πού, Πώς).

@@ -92,6 +92,11 @@ Popup {
                 radius: Math.min(theme.radius, 7)
                 readonly property bool lit: chooser.hi === index || optHover.hovered
                 color: lit ? chooser.hiFill : 'transparent'
+                Accessible.role: Accessible.MenuItem
+                Accessible.name: optText.text
+                Accessible.checkable: true
+                Accessible.checked: isNow
+                Accessible.onPressAction: chooser.pickIndex(index)
                 Row {
                     id: optRow
                     anchors.verticalCenter: parent.verticalCenter
@@ -107,6 +112,7 @@ Popup {
                         font.weight: Font.Bold
                     }
                     Text {
+                        id: optText
                         anchors.verticalCenter: parent.verticalCenter
                         text: chooser.names.length > opt.index ? chooser.names[opt.index] : opt.modelData
                         color: opt.lit ? chooser.hiInk : theme.ink
@@ -142,6 +148,11 @@ Popup {
             height: Math.round(theme.base * 2.9)
             radius: Math.min(theme.radius, 7)
             color: chooser.hi === chooser.alts.length || capHover.hovered ? chooser.hiFill : 'transparent'
+            Accessible.role: Accessible.MenuItem
+            Accessible.name: win.t('chooser_capital')
+            Accessible.checkable: true
+            Accessible.checked: chooser.upper
+            Accessible.onPressAction: chooser.pickIndex(chooser.alts.length)
             Row {
                 id: capRow
                 anchors.verticalCenter: parent.verticalCenter
@@ -182,6 +193,9 @@ Popup {
             height: Math.round(theme.base * 2.9)
             radius: Math.min(theme.radius, 7)
             color: chooser.hi === chooser.allIndex || allHover.hovered ? chooser.hiFill : 'transparent'
+            Accessible.role: Accessible.MenuItem
+            Accessible.name: allText.text
+            Accessible.onPressAction: chooser.pickIndex(chooser.allIndex)
             Text {
                 id: allText
                 anchors.verticalCenter: parent.verticalCenter

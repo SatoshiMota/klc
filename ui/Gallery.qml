@@ -27,6 +27,11 @@ Item {
         color: on ? theme.selFill : chipHover.hovered ? theme.hoverFill : 'transparent'
         border.width: on ? 0 : 1
         border.color: theme.line
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: text
+        Accessible.checkable: true
+        Accessible.checked: on
+        Accessible.onPressAction: tap()
         Text {
             id: chipText
             anchors.centerIn: parent
@@ -92,6 +97,11 @@ Item {
                 width: plist.width
                 height: picker.rowH
                 color: on ? theme.selFill : prowHover.hovered ? theme.hoverFill : 'transparent'
+                Accessible.role: Accessible.ListItem
+                Accessible.name: modelData.name
+                Accessible.selectable: true
+                Accessible.selected: on
+                Accessible.onPressAction: picker.picked(modelData.code)
                 Text {
                     anchors.left: parent.left
                     anchors.right: parent.right
@@ -469,6 +479,11 @@ Item {
                                 readonly property bool chosen: theme.mode === modelData
                                 width: gallery.tileW
                                 height: gallery.tileH
+                                Accessible.role: Accessible.RadioButton
+                                Accessible.name: win.themeName(modelData)
+                                Accessible.checkable: true
+                                Accessible.checked: chosen
+                                Accessible.onPressAction: gallery.pick(index)
 
                                 Rectangle {
                                     id: frameRect
