@@ -1,5 +1,105 @@
 # Changes
 
+## 1.0.8
+
+Russian commas
+
+- A small network now reads the whole sentence and puts the commas. It closes what the rules only opened (кнопка которую ты добавил не работает → кнопка, которую ты добавил, не работает) and finds commas that need no special word: прочитав письмо я сразу ответил → прочитав письмо, я сразу ответил; программа судя по всему не видит сеть → программа, судя по всему, не видит сеть; хлеб молоко сыр и яйца → хлеб, молоко, сыр и яйца.
+- In 4 691 public texts checked by editors, with all commas taken out, KLC puts back 5 543 of 8 609 commas; 1.0.7 put back 3 469. It adds 268 commas that the editors don't have (1.0.7 added 109), and about half of them are right all the same.
+- Everyday openers get their comma: если что я дома → если что, я дома; как думаешь получится → как думаешь, получится; о привет → о, привет. Short forms count as the full words: кст я завтра не смогу → кст, я завтра не смогу; здарова ты где → здарова, ты где.
+- So do questions inside a sentence: можете объяснить как это работает → можете объяснить, как это работает; ты знаешь где он живет → ты знаешь, где он живет.
+- Commas that don't belong are removed: Он ответил, что, не придёт → Он ответил, что не придёт; сегодня, мы пойдем в кино → сегодня мы пойдем в кино. A click on the word brings the comma back.
+- The dash before «это»: лучшая игра это шахматы → лучшая игра — это шахматы. Like a comma, it can be taken out with a click.
+
+Russian: the sentence decides
+
+- KLC now weighs every possible fix against the words around it. For this it has a table of which words go together, made from 612 million words of comments, questions, news and subtitles. The table and the networks take 9 MB, lie next to the dictionary and work offline.
+- A real word typed for another one is found without a list of pairs: это осень смешно → это очень смешно, ели вам не нравится → если вам не нравится, живем в частом доме → живем в частном доме, погладил кожку → погладил кошку. When KLC is less sure, the word turns yellow and the other one is only an option.
+- -тся and -ться: both forms are weighed against the words around. With every such ending in comments swapped on purpose KLC brings back 67% of them, 1.0.7 brought back 46%; in news it is 85% and 64%. если получиться напиши → если получится, напиши; как научится программировать → как научиться программировать; где находиться магазин → где находится магазин. Endings such as ые and ое (технические задание → техническое задание) and pairs such as нечего and ничего are found more often in the same way.
+- When a misspelled word has several possible fixes, KLC takes the one that fits, and when none fits, it leaves the word alone.
+- Two slips in one word are found more often, and so are mistakes in the first word of a sentence.
+- A word cut by a space is joined again: зав тра → завтра, встре тимся → встретимся, пото му → потому. A space that slipped by a letter goes back: н ехочу → не хочу, ест ьидея → есть идея. With such slips made in comments on purpose KLC repairs 95% of the cut words (1.0.7 repaired 66%) and 80% of the slipped spaces (1.0.7 repaired 39%).
+- A missing space is found next to short words too: я дажев магазине не был → я даже в магазине не был, ядумал, ты спишь → я думал, ты спишь. Before, KLC often dropped the letter (дажев → даже).
+- что то gets its hyphen before «не» and at the end of a sentence too: у меня что то не работает → у меня что-то не работает.
+- Glued particles: тогдато → тогда-то, давайка → давай-ка, откудаж → откуда ж.
+- Words written as they sound: пользоваццо → пользоваться, касаецо → касается; ы after ж and ш is always fixed.
+- Wrong verb endings: они смотрют → они смотрят, желаящих → желающих, он стригёт → он стрижёт, я ходю → я хожу, слышил → слышал. Of such endings made wrong on purpose KLC repairs 93%; 1.0.7 repaired 52% and often put another word instead.
+- 180 more everyday mistakes: поехай → поезжай, ихний and егошний → их and его, были в кине → были в кино, наврятли → навряд ли, по другому нельзя → по-другому нельзя, придел терпения → предел терпения.
+- On two public test sets with 6 115 sentences from comments and posts KLC now fixes 3 367 misspelled words, 1.0.7 fixed 3 041. Changes that the sets don't have went from 806 to 741, and many of those are real mistakes that nobody marked.
+
+Fewer wrong changes
+
+- 31 500 more word forms of chat, games, IT and trades and 40 000 more names are known. поинтер became принтер, фастапи became фастами, скамер became с камер, бустить became пустить. Of 3 454 such words 1.0.7 changed 163, now 14 are changed.
+- 7 100 words of everyday talk and work (файл, код, скрипт) were rated too rare; now their mistakes are fixed first.
+- кода stays кода: чем меньше кода придётся писать became чем меньше, когда придётся писать.
+- Words with a star instead of a letter (п*здец) are left alone.
+- No comma after просто, чисто, особенно and тупо before где, когда or чтобы: просто где взять время became просто, где взять время, now it stays as it is.
+- A word that is repeated in the text in the same unusual spelling is taken for a term, not for a typo.
+- 5 комнатных растений and 3 литровых банки stay as they are, they became 5-комнатных and 3-литровых.
+
+English
+
+- 41 600 names from the news and 7 000 more words are known. In 160 000 sentences of news KLC now changes 872, 1.0.7 changed 1 147; most of the changes left are real mistakes.
+- A sentence in another language inside an English text is left alone.
+- 320 more patterns of mistakes that learners make: do you know where is the station → do you know where the station is, i work like a programmer → I work as a programmer, i have two brother → I have two brothers, most of people → most people, despite of the rain → despite the rain, i didn't expected it → I didn't expect it.
+- A space instead of an apostrophe: i m sorry → I'm sorry, it s ok → it's ok, he do nt know → he doesn't know.
+- 255 more misspellings (begined → began, firstable → first of all), and their going home → they're going home.
+
+Two Cyrillic layouts, neighbouring languages
+
+- Ukrainian typed with the Russian layout on, and Russian typed with the Ukrainian one, is put right: дякую за пыдтримку → дякую за підтримку, Ти маэш це прийняти → Ти маєш це прийняти, я хотел чтобі ві біли дома → я хотел, чтобы вы были дома. The same for Belarusian: прывитанне, як справы → прывітанне, як справы. Of sentences turned like this on purpose KLC restores 92–94% of the Ukrainian ones, 94–96% of the Russian and 87% of the Belarusian; 1.0.7 left them as they were.
+- English typed with the wrong one of the two is read too: in the Ukrainian pair ершы шы ф еуые → this is a test.
+- A sentence in a neighbouring language is left alone. Of 3 000 Russian sentences in the Ukrainian pair 1.0.7 changed 22%, now KLC changes 4%; Ukrainian news in the Russian pair 8% and 1%, Bulgarian news in the Russian pair 76% and 11%, Russian in the Bulgarian pair 24% and 4%.
+- A Russian ы in a Ukrainian sentence: у мене новый телефон і дуже гарный → у мене новий телефон і дуже гарний.
+
+Accents in 16 languages
+
+- Accents come back when only some of them are missing, not only in a text with none: Mă duc la piata să cumpăr paine → Mă duc la piață să cumpăr pâine, Perché la citta è così bella → Perché la città è così bella. The table shows how many missing accents KLC restores in sentences from the news. In all these tests together it spoils about one right word in 4 000.
+
+| | All missing, 1.0.7 → now | Half missing, 1.0.7 → now |
+|---|---|---|
+| Croatian | 83% → 91% | 34% → 86% |
+| Czech | 81% → 88% | 68% → 80% |
+| French | 74% → 89% | 40% → 82% |
+| German | 81% → 88% | 63% → 73% |
+| Greek | 86% → 90% | 87% → 90% |
+| Hungarian | 78% → 90% | 70% → 83% |
+| Italian | 67% → 86% | 25% → 78% |
+| Polish | 85% → 92% | 48% → 88% |
+| Portuguese | 80% → 88% | 57% → 78% |
+| Romanian | 64% → 86% | 9% → 81% |
+| Spanish | 82% → 90% | 25% → 82% |
+| Turkish | 80% → 93% | 75% → 88% |
+
+- After an apostrophe too: l'annee → l'année, dell'universita → dell'università, c'e → c'è, jusqu'a → jusqu'à.
+- Inside long words: Videokonferenzlosungen → Videokonferenzlösungen, vilagjarvanyugyi → világjárványügyi. Greek gets the second accent where it belongs: το διαβατηριο μου → το διαβατήριό μου.
+- Endings after a number are left alone: 2016'da became 2016ida, 2024-es became 2024-és. Im Marz is Im März now, not Im Mary.
+- A name without an accent stays in a text that has accents: Heinz Hoenig, Rishi Sunak.
+- Portuguese is restored in the spelling the text is written in: economica → económica or econômica.
+
+Other languages
+
+- 5 500 ordinary words that 1.0.7 took for typos are left alone in 20 languages: exdiputado became diputado, letalidad became legalidad, zusammenzuhalten became zusammenhalten, fruchtige became richtige. So are 32 000 rare word forms that differ from another word only by an accent.
+- 530 more patterns of common mistakes and 1 470 misspellings in Spanish, German, French, Italian, Polish, Portuguese, Ukrainian and Czech: Fazem dois anos → Faz dois anos, Haber si nos vemos → A ver si nos vemos, Quoiqu'il en soit → Quoi qu'il en soit, tą książkę → tę książkę.
+- Verb forms that learners and children make up are among them: pedió → pidió, j'ai prendu → j'ai pris, geschreibt → geschrieben, wziełem → wziąłem.
+- Ukrainian verb endings: вони бачуть → вони бачать, він робе → він робить, я ходю → я ходжу, вони люблють → вони люблять, що він говорит → що він говорить. Made wrong on purpose, 91% of them are repaired (1.0.7 repaired 26%). Russian sentences are left alone.
+- A misspelling from the lists is fixed inside a sentence too when English has the same word: das ist standart → das ist Standard, faça asim mesmo → faça assim mesmo.
+- Swiss spelling stays when the text has no ß at all: Die Massnahme war grossartig.
+- Ukrainian words with a quotation mark for an apostrophe are fixed: об"єкт → об'єкт.
+- Pairs that sound alike (ihn and in, hay and ahí) are swapped only with more evidence than before.
+
+Korean
+
+- Korean is the 47th language, 2-set layout. dkssudgktpdy → 안녕하세요, ㅗ디ㅣㅐ → hello, github에서 zhemfmf 받았다 → github에서 코드를 받았다. Of 1 841 test sentences typed with the English layout on it restores all but two.
+- 180 common Korean mistakes are fixed: 되요 → 돼요, 몇일 → 며칠, 오랫만에 → 오랜만에, 역활 → 역할, 않 먹어요 → 안 먹어요. Other Korean words are not checked for typos.
+- The window is translated into Korean, so it now speaks 36 languages.
+
+Other
+
+- One or two words in Latin letters get their Cyrillic or Greek row too: privet → привет, pryvit → привіт, blagodarya → благодаря, 8a pame → θα πάμε. Short Bulgarian and Greek sentences in Latin letters are left alone instead of half converted (Echemikyt e gotov became Ецхемикът е готож).
+- KLC opens faster with Russian: the first check takes 0.39 s on the test machine instead of 0.47 s.
+- When the window crashes, for example because a system library is missing, KLC says so and writes the reason to the log. Before, nothing appeared on the screen.
+
 ## 1.0.7
 
 The words around

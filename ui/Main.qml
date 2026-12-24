@@ -1016,7 +1016,7 @@ ApplicationWindow {
     }
 
     function isPunct(mk) {
-        return mk.k === 'fixed' && !mk.orig && mk.e - mk.s === 1 && /[,;:]/.test(editor.text.charAt(mk.s))
+        return mk.k === 'fixed' && !mk.orig && /^(?:[,;:]| [—–-])$/.test(editor.text.slice(mk.s, mk.e))
     }
 
     function tappable(m) {
@@ -1037,6 +1037,10 @@ ApplicationWindow {
             var r0 = editor.positionToRectangle(mk.s)
             for (var p = mk.s; p < mk.e; p++) {
                 var r1 = editor.positionToRectangle(p + 1)
+                if (p === mk.s && t.charAt(p) === ' ') {
+                    r0 = r1
+                    continue
+                }
                 var same = Math.abs(r1.y - r0.y) < 2 && r1.x > r0.x
                 var x2 = same ? r1.x : r0.x + bodyMetrics.advanceWidth(t.charAt(p))
                 if (cur && Math.abs(cur.y - r0.y) < 2) cur.x2 = x2
@@ -1697,7 +1701,7 @@ ApplicationWindow {
         var punct = isPunct(mk)
         chooser.markIndex = m
         chooser.alts = punct ? [now, ''] : mk.alts
-        chooser.names = punct ? [win.t('chooser_keep', { text: now }), win.t('chooser_remove')] : []
+        chooser.names = punct ? [win.t('chooser_keep', { text: now.trim() }), win.t('chooser_remove')] : []
         chooser.nowText = now
         chooser.orig = punct ? '' : (mk.orig ? mk.orig : '')
         chooser.why = mk.why ? mk.why : ''

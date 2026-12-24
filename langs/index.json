@@ -2,8 +2,8 @@
  "format": 4,
  "packs": {
   "ar": {
-   "version": "f5b7a8799df458cb",
-   "size": 5446193
+   "version": "1652a1d4de7f35b4",
+   "size": 5463641
   },
   "az": {
    "version": "d62d60650399cfb5",
@@ -14,68 +14,68 @@
    "size": 7105884
   },
   "be": {
-   "version": "cb2c4b2b8ca7d525",
-   "size": 16117072
+   "version": "b5928fda06c6023d",
+   "size": 16117219
   },
   "bg": {
-   "version": "5ce2f956927b5d60",
-   "size": 11921107
+   "version": "fb8a6512736f4aa5",
+   "size": 11928930
   },
   "ckb": {
    "version": "e01066fcb626c792",
    "size": 6889636
   },
   "cs": {
-   "version": "2fd5fdd23652e214",
-   "size": 22803337
+   "version": "5185b6ffa8cf216c",
+   "size": 22831524
   },
   "cv": {
    "version": "5d6d1b1365544546",
    "size": 2514577
   },
   "de": {
-   "version": "38caa8f80fb9421b",
-   "size": 17642714
+   "version": "e2e9b482680b4f22",
+   "size": 17723284
   },
   "el": {
-   "version": "7556489a1ccff96e",
-   "size": 16407192
+   "version": "998e5cd2175ef434",
+   "size": 16411301
   },
   "es": {
-   "version": "be8dc321a5eabf61",
-   "size": 7117877
+   "version": "c855fb47062f4c3f",
+   "size": 7173317
   },
   "et": {
-   "version": "3864366389990a55",
-   "size": 13584603
+   "version": "258ea030f5cb5ca4",
+   "size": 13587326
   },
   "fa": {
-   "version": "b87eaf4fdc0af0a0",
-   "size": 8252372
+   "version": "f64e77099a058770",
+   "size": 8254538
   },
   "fr": {
-   "version": "09a92f1462234b79",
-   "size": 7689519
+   "version": "71ebfadde45649c9",
+   "size": 7715316
   },
   "he": {
    "version": "1a914cd3faa13665",
    "size": 5562419
   },
   "hr": {
-   "version": "00451f3c24f1f857",
-   "size": 7716030
+   "version": "19dc2c0c5ac62276",
+   "size": 7717651
   },
   "hu": {
-   "version": "15756f6835b421a8",
-   "size": 57040244
+   "version": "10fe719e8c280fd1",
+   "size": 57042000
   },
   "hy": {
    "version": "1b0aec5bcd0d5220",
    "size": 5419036
   },
   "it": {
-   "version": "5f8baf1c5e185f7c",
-   "size": 4891893
+   "version": "810af913bf2e8ef3",
+   "size": 4907679
   },
   "ka": {
    "version": "525f7c70f2d3604d",
@@ -89,6 +89,10 @@
    "version": "9d34f69873ea0c4e",
    "size": 5660869
   },
+  "ko": {
+   "version": "8800d0c9686d12a0",
+   "size": 7665108
+  },
   "ky": {
    "version": "ba48b601ea28df4d",
    "size": 5812855
@@ -98,16 +102,16 @@
    "size": 1145721
   },
   "lt": {
-   "version": "6436e28d6b632d34",
-   "size": 12513811
+   "version": "a5c5b28fa1ab4df1",
+   "size": 12539098
   },
   "lv": {
-   "version": "414a5118e0cc9fe3",
-   "size": 8662222
+   "version": "7a7498b94d5f0fca",
+   "size": 8669431
   },
   "mk": {
-   "version": "b0f0e86ee69b35b4",
-   "size": 4912532
+   "version": "3f101f05108907da",
+   "size": 4915073
   },
   "mn": {
    "version": "7bec75354ac43de3",
@@ -118,36 +122,36 @@
    "size": 17044590
   },
   "pl": {
-   "version": "4fd945076bba437d",
-   "size": 17982896
+   "version": "8a64db80d5086be4",
+   "size": 18007271
   },
   "ps": {
    "version": "781c393a66000ae4",
    "size": 3373980
   },
   "pt": {
-   "version": "9773d7f1097e896c",
-   "size": 5548311
+   "version": "473b4c54749750e6",
+   "size": 5593965
   },
   "ro": {
-   "version": "7d70fb36cb1ecdbc",
-   "size": 7593097
+   "version": "3c23bd9dc0c333bc",
+   "size": 7610648
   },
   "ru": {
-   "version": "6fdde51dea144fdd",
-   "size": 69710599
+   "version": "4d0919e17fb3e642",
+   "size": 83207465
   },
   "sk": {
-   "version": "436931ef70b5d69b",
-   "size": 11371523
+   "version": "eda338b0af583f85",
+   "size": 11379259
   },
   "sl": {
-   "version": "b76846135aa9fadc",
-   "size": 5779753
+   "version": "09ad1b51d87cb67a",
+   "size": 5781130
   },
   "sr": {
-   "version": "5a1a1456f70633c5",
-   "size": 12988288
+   "version": "6e7f0722c927cf84",
+   "size": 12992247
   },
   "tg": {
    "version": "a61ca8e16f0296da",
@@ -158,8 +162,8 @@
    "size": 1667987
   },
   "tr": {
-   "version": "30e989ce1c150541",
-   "size": 21416520
+   "version": "8fef9239a31477bb",
+   "size": 21423004
   },
   "tt": {
    "version": "9dc59a1a2d188b0f",
@@ -170,8 +174,8 @@
    "size": 2425561
   },
   "uk": {
-   "version": "a15446872f526bde",
-   "size": 47830654
+   "version": "c26b3d563065b74b",
+   "size": 47840074
   },
   "ur": {
    "version": "e951676f715a6fda",

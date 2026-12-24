@@ -11,19 +11,22 @@ en/*.txt, tri_en.json: word frequencies and letter trigrams from wordfreq 3.1.1 
 rules_en.json: a few dozen hand-written entries and 41,500 pairs from the codespell dictionary (github.com/codespell-project/codespell,
   dictionary.txt, derived from the English Wikipedia "Lists of common misspellings", CC BY-SA 3.0), picked by tests/tools/en_codespell.js.
   Distributed under CC BY-SA 3.0.
-misspell_en.json: 2,576 regular expressions from the English Wikipedia typo list (Wikipedia:AutoWikiBrowser/Typos), CC BY-SA 4.0;
+misspell_en.json: 2,556 regular expressions from the English Wikipedia typo list (Wikipedia:AutoWikiBrowser/Typos), CC BY-SA 4.0;
   picked by tests/tools/enwiki_typos.js.
 typos_en.tsv: 1,764 typo pairs: 815 from the FCE and W&I+LOCNESS essays (BEA-2019 Shared Task, www.cl.cam.ac.uk/research/nl/bea2019st,
   non-commercial use only), R:SPELL edits of the train parts, picked by tests/tools/bea_m2.js and tests/tools/pair_pick.js, under the
   same terms; 949 from the GitHub Typo Corpus v1.0.0 (M. Hagiwara, M. Mita, github.com/mhagiwara/github-typo-corpus; terms of the
-  repositories the commits come from), English part only, every tenth repository left out.
+  repositories the commits come from), English part only, every tenth repository left out; and 233 pairs written by hand.
 extra_en.txt: 1,619 words from code and documentation (args, func, bool, redis, stdout...) seen in corrected lines of the GitHub Typo
   Corpus in at least five repositories, 1,959 words picked from the counts below (names of programs, commands, abbreviations), and
-  about 7,000 more words: from the wordfreq list (CC BY-SA 4.0), derived forms, chat and game words added by hand; all of them only
-  treated as known words.
+  about 7,000 more words: from the wordfreq list (CC BY-SA 4.0), derived forms, chat and game words added by hand; and 7,017 words that
+  are in the public-domain ENABLE word list or appear often enough in News Crawl 2024 and 2025 (data.statmt.org/news-crawl); all of them
+  only treated as known words. Tools: tests/tools/v108/add_en.py.
+proper_en: 41,603 names that the same news writes with a capital letter, picked by their counts; words only, no text.
 valid_en: English word forms accepted by the Hunspell dictionaries en_US and en_GB made from SCOWL (wordlist.sourceforge.net, npm
   dictionary-en 4.0.0 and dictionary-en-gb 3.0.0) and not found in en/. The SCOWL notice is at the end of this file.
-usage_en.json: an own list of common mistakes in English phrases, written by hand, each with an example.
+usage_en.json: an own list of common mistakes in English phrases, written by hand, each with an example; some of them were chosen after
+  counting which corrections are frequent in the train parts of W&I+LOCNESS and FCE (named above). No text of the essays is included.
 near_en.txt (and near_<code>.txt, kin_<code>.txt of the other languages): see "Words told apart by their neighbours" below.
 latin_en.txt, iso_en.txt, after_en.txt: how often a word in Latin letters appears inside Russian text, stands alone between Russian
   words, or follows another Latin word. Only words and rounded frequencies, no text and no nicknames. Counted over Habr Q&A
@@ -50,15 +53,36 @@ rules_ru.json: common mistakes. Some entries were found automatically in the tra
 extra_ru.txt: an own list of modern and IT words (tests/tools/it_words.txt), forms through pymorphy3 (MIT) and OpenCorpora, and
   about 36,500 forms of chat, gaming and IT slang: words picked by hand from the counts of the four corpora named under latin_en.txt,
   forms through pymorphy3. A hyphen at the end marks a word that is known but never offered as a fix.
+  About 26,000 more forms: an own list of words from chats, games, IT, work, study, medicine names, cars and everyday life, written by
+  hand (tests/tools/v108/words.txt, add_words.py), forms through pymorphy3.
+Frequencies of about 7,100 words in ru/*.txt and extra_ru.txt (файл, код, скрипт...) were raised to what the four corpora named under
+  sense_ru.bin show (tests/tools/v108/freq.py): only rounded counts are used.
+sense_ru.bin: a table of weights that tells how well a word fits the words around it. Trained from scratch (tests/tools/v108/sense) on
+  612 million words: Pikabu posts and comments (huggingface.co/datasets/IlyaGusev/pikabu, no license stated), Stack Overflow in Russian
+  (huggingface.co/datasets/IlyaGusev/ru_stackoverflow; user contributions CC BY-SA 4.0), Russian news
+  (huggingface.co/datasets/IlyaGusev/ru_news; the articles stay the property of their publishers) and OPUS OpenSubtitles v2018
+  (P. Lison and J. Tiedemann, LREC 2016; opensubtitles.org). It holds hashes of words, stems and endings with numbers; no text of the
+  sources is kept.
+pause_ru.bin: a small network that puts commas (two layers read a sentence in both directions). Trained from scratch
+  (tests/tools/v108/pause) on 275 million words of the same four corpora, only texts whose authors use commas consistently. It holds
+  hashes of words, stems and endings with numbers; no text of the sources is kept.
+trust_ru.bin: four small networks that tell how sure a fix is (an unknown word, a known word, a missing space, one of two forms that people
+  mix up). Fitted on RuSpellGold (MIT), on made-up slips and swapped forms in News Crawl and Tatoeba sentences and in comments, questions
+  and chats, and on about 4,600 changes marked
+  right or wrong by reading (tests/tools/v108/fit). Only the weights are kept, no text.
+fours_ru.bin: which four letters in a row occur in Russian words, a table of bits made from valid_ru (tests/tools/pack.js).
 seen_ru.txt, caps_ru.txt: informal words, abbreviations and single letters, and words usually written in capitals, with rounded
   frequencies counted over the same four corpora; used only to choose the layout.
-proper_ru: 91,869 forms of names that newspapers write with a capital letter, places_ru.txt: 2,309 well-known places and first names,
+proper_ru: 131,855 forms of names that newspapers write with a capital letter, places_ru.txt: 2,309 well-known places and first names,
   and about 55,000 word forms added to valid_ru: words and rounded counts from the Lenta.ru news dataset
   (github.com/yutkin/Lenta.Ru-News-Dataset, no license file; the articles stay the property of their publisher), checked with
-  pymorphy3 and by hand. No text of the articles is kept.
+  pymorphy3 and by hand; about 40,000 of the names and 31,500 of the word forms in extra_ru.txt were picked with word counts from Russian
+  News Crawl 2023-2025 (data.statmt.org/news-crawl) and from the comment corpora named under sense_ru.bin, partly written by hand
+  (tests/tools/v108/words.txt, names.txt). No text of the articles is kept.
 names_ru.txt: forms from the frequency list that OpenCorpora (through pymorphy3) knows only as first names, surnames, patronymics and
   place names (tests/tools/build_names.py); CC BY-SA 3.0. The two-letter words «аж, фу, ба, уф» were added to ru/ with wordfreq frequencies.
-compounds_ru.txt: hyphenated words from ru/compounds.txt of LanguageTool and its dictionary (tests/tools/lt_compounds.js), LGPL 2.1.
+compounds_ru.txt: hyphenated words from ru/compounds.txt of LanguageTool and its dictionary (tests/tools/lt_compounds.js), LGPL 2.1,
+  and 128 words with -то and -ка written by hand.
 The project started for personal use, and at the user's request sources under GPL and non-commercial licenses were taken too:
 phrases_ru.json: 1,418 regular expressions of common mistakes from chas-correct (github.com/nickkolok/chas-correct, dictionary.js),
   GPL-3.0; picked by tests/tools/chas_import.js (no duplicates, no style rules or colloquial forms).
@@ -124,7 +148,11 @@ nouns_de.txt: German words that newspapers write with a capital letter inside a 
   tests/tools/nouns.
 apart_<code>.txt: pairs of words that also make one word (se rio / serio), found in News Crawl, Europarl, TED2020 and Tatoeba.
 extra_<code>.txt (except English and Russian): modern words seen at least four times in 120,000 sentences of the same news (Europarl for
-  Slovenian, TED2020 for Slovak) and missing from the dictionaries. The abbreviations added to caps_ru.txt come from there too.
+  Slovenian, TED2020 for Slovak) and missing from the dictionaries. The abbreviations added to caps_ru.txt come from there too. For 20
+  languages 5,500 more words with a hyphen at the end of the line (known, never suggested): words that KLC used to change, seen often
+  enough in News Crawl 2024 and 2025 (tests/tools/v108/realwords.js, add_real.py), and about 600 written by hand (lang_known.txt).
+proper_<code>/*.txt: the names among them, by the same counts.
+typos_<code>.tsv and rules_<code>.json got 1,650 common misspellings written by hand (tests/tools/v108/lang_words.tsv).
 compounds_ru.txt: about 4,100 more words that are always written with a hyphen or together, listed by hand after counting how people split them
   in the comment corpora named under latin_en.txt; forms through pymorphy3. Tools for this section: tests/tools/split.
 
@@ -143,6 +171,10 @@ pair.json (keyboard layouts): from xkeyboard-config (the X11 layouts), MIT/X11; 
   - word counts over Wikipedia dumps (dumps.wikimedia.org, CC BY-SA 4.0), tests/tools/wiki_text.py: kk, be (be and be-tarask),
     hy, ka, ur, mn, tt, ky, tg, ba, cv, ps, ug, ckb, km, my, lo, az, uz (the Latin-script Uzbek Wikipedia converted to Cyrillic by
     tests/tools/uz_cyrillic.py).
+  - ko: words (with their particles) and rounded counts of the Korean OpenSubtitles v2024 text of OPUS (opus.nlpl.eu; P. Lison and
+    J. Tiedemann, opensubtitles.org) and of KOREAN-WEBTEXT (huggingface.co/datasets/HAERAE-HUB/KOREAN-WEBTEXT, no license stated),
+    split into the letters of the keyboard; numbers only, no text. usage_ko.json is an own list of spelling rules and examples written
+    by hand (tests/tools/v108/ko). Spelling itself is not checked. Test only: Tatoeba sentences and Universal Dependencies GSD.
 valid_<code>/*.txt (all word forms): words that a Hunspell dictionary accepts, forms from the frequency list and from the expanded
   dictionary (unmunch), each one checked by hunspell itself. Each list is distributed under the terms of its dictionary:
   he: he_IL (Hspell), AGPL-3.0+; ar: Ayaspell, GPL-2.0/LGPL-2.1/MPL-1.1; fa: Lilak (npm dictionary-fa 2.0.0), Apache-2.0;
@@ -157,6 +189,8 @@ valid_<code>/*.txt (all word forms): words that a Hunspell dictionary accepts, f
   Jaak Pruulmann), LGPL-2.1+; tr: tr_TR, MPL-2.0; vi: vi_VN, GPL-2.
   Without a Hunspell dictionary (ur, tt, ky, tg, ba, cv, ps, ug, ckb, az): words seen at least three times in Wikipedia.
   km, my, lo, th: no list (spelling is not checked).
+  pl, es, fr, it, pt, cs, ro, sl, lv, sk, hr, de, lt, tr, hu: 32,000 rare forms were added that differ from another word only by an accent
+  and that the same Hunspell dictionaries accept.
 strip_<code>.txt (words written without accents and their usual accented forms): made from the frequency and word-form lists of the
   same language, under the same terms.
 ctx_<code>.txt (es fr de pt it pl cs sk ro hu hr sl lt lv et tr az; words that differ only in accents, with how often each form

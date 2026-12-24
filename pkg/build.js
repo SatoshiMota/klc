@@ -963,7 +963,7 @@ END
   return rc;
 }
 
-const NSIS_LANGS = { en: 'English', ru: 'Russian', uk: 'Ukrainian', be: 'Belarusian', bg: 'Bulgarian', sr: 'Serbian', mk: 'Macedonian', el: 'Greek', he: 'Hebrew', ar: 'Arabic', fa: 'Farsi', ps: 'Pashto', tr: 'Turkish', ka: 'Georgian', hy: 'Armenian', uz: 'Uzbek', mn: 'Mongolian', tt: 'Tatar', de: 'German', fr: 'French', es: 'Spanish', pt: 'Portuguese', it: 'Italian', pl: 'Polish', cs: 'Czech', sk: 'Slovak', ro: 'Romanian', hu: 'Hungarian', hr: 'Croatian', sl: 'Slovenian', lt: 'Lithuanian', lv: 'Latvian', et: 'Estonian', vi: 'Vietnamese', th: 'Thai' };
+const NSIS_LANGS = { en: 'English', ru: 'Russian', uk: 'Ukrainian', be: 'Belarusian', bg: 'Bulgarian', sr: 'Serbian', mk: 'Macedonian', el: 'Greek', he: 'Hebrew', ar: 'Arabic', fa: 'Farsi', ps: 'Pashto', tr: 'Turkish', ko: 'Korean', ka: 'Georgian', hy: 'Armenian', uz: 'Uzbek', mn: 'Mongolian', tt: 'Tatar', de: 'German', fr: 'French', es: 'Spanish', pt: 'Portuguese', it: 'Italian', pl: 'Polish', cs: 'Czech', sk: 'Slovak', ro: 'Romanian', hu: 'Hungarian', hr: 'Croatian', sl: 'Slovenian', lt: 'Lithuanian', lv: 'Latvian', et: 'Estonian', vi: 'Vietnamese', th: 'Thai' };
 const NSIS_KEYS = ['inst_caption', 'inst_uncaption', 'inst_header', 'inst_subheader', 'inst_finished', 'inst_finish_title', 'inst_summary', 'inst_key_other', 'inst_key_win', 'inst_key_none', 'inst_shortcut'];
 
 function nsisLangs(ctx) {
@@ -1299,7 +1299,7 @@ function buildDeb(ctx) {
     `Homepage: https://github.com/${ctx.repo}`,
     'Description: fixes text typed in the wrong keyboard layout and typos',
     ' KLC turns "ghbdtn" into "привет" and "руддщ" into "hello", restores missing',
-    ' accents and fixes typos in 46 languages, each paired with English.',
+    ' accents and fixes typos in 47 languages, each paired with English.',
     '',
   ].join('\n');
   fs.writeFileSync(path.join(ctx.out, 'KLC-linux.deb'), ar([['debian-binary', Buffer.from('2.0\n')], ['control.tar.gz', tarGz(tree([['control', Buffer.from(control), 0o644]]))], ['data.tar.gz', tarGz(tree(files))]]));
@@ -1331,7 +1331,7 @@ function buildRpm(ctx, work) {
     'Recommends: (wl-clipboard or xclip)',
     '',
     '%description',
-    'KLC turns "ghbdtn" into "привет" and "руддщ" into "hello", restores missing accents and fixes typos in 46 languages, each paired with English.',
+    'KLC turns "ghbdtn" into "привет" and "руддщ" into "hello", restores missing accents and fixes typos in 47 languages, each paired with English.',
     '',
     '%prep',
     '%setup -q -c -T',
